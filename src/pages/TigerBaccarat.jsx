@@ -133,8 +133,8 @@ export default function TigerBaccarat() {
   const minBet = Number(gameSettings?.minBet) || 10000;
   const maxBet = Number(gameSettings?.maxBet) || 500000000;
 
-  // Dealer image: Casino Dealer Background
-  const bgImage = "https://lh3.googleusercontent.com/aida-public/AB6AXuAbPyMkkA-oNWH3VWIBa7To7lvUJhBRUmuTxTNIUrZuAdmwGFfkY8wmtzmkx2eQu3qiGbfVgO2Crltli1C7lj6AxmP_9LCYekOJtNIldYWvsNwWpp42r66O2UHcsnKDGkcruchbW8C9nG89pfx1NR0hxK_6vIZY6wA64ZzzhJZmdyv4fMSQjsS_JxqE-8q26tQJL_FrIfZKWpq6l-0R8ij_Wc67nmd0GWwu_o4PrPzmYqjoQZlxu91mZw";
+  // Ảnh nền dealer + bàn chơi (public/casino/baccarat-dealer.jpg)
+  const bgImage = `${import.meta.env.BASE_URL}casino/baccarat-dealer.jpg`;
 
   // Balance Management
   const [balance, setBalance] = useState(() => {
@@ -835,69 +835,70 @@ export default function TigerBaccarat() {
 
       <main className="relative w-full max-w-lg mx-auto min-h-screen flex flex-col select-none bg-[#0b1120] shadow-2xl">
         {/* ===== Khu vực Dealer + Bàn bài ===== */}
-        <section
-          className="relative w-full bg-cover bg-center"
-          style={{ backgroundImage: `url("${bgImage}")`, backgroundPosition: "center top" }}
-        >
-          <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-black/10 to-transparent pointer-events-none" />
-
-          {/* Header */}
-          <header className="relative z-10 flex items-start justify-between gap-2 px-3 pt-[calc(0.75rem+env(safe-area-inset-top))]">
-            <div className="flex items-start gap-2 min-w-0">
-              <button onClick={() => navigate(-1)} title="Quay lại" className="mt-0.5 p-1 text-white active:scale-95 cursor-pointer shrink-0">
-                <ArrowLeft className="w-6 h-6" />
-              </button>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <h1 className="text-lg sm:text-2xl font-black tracking-wide truncate drop-shadow">
-                    {isLongHo ? "BACCARAT LONG HỔ" : "BACCARAT"}
-                  </h1>
-                  <span className="rounded-md bg-gradient-to-b from-[#f7d774] to-[#d4a017] px-1.5 py-0.5 text-[10px] sm:text-xs font-black text-[#3c2f00] shadow">
-                    LIVE
-                  </span>
+        <section className="relative w-full">
+          {/* Cảnh dealer: khung giữ đúng tỉ lệ ảnh, header + đồng hồ đè lên trên */}
+          <div
+            className="relative w-full aspect-[756/570] bg-cover bg-top"
+            style={{ backgroundImage: `url("${bgImage}")` }}
+          >
+            <div className="absolute inset-0 bg-gradient-to-b from-black/60 via-transparent to-transparent pointer-events-none" />
+            <div className="absolute inset-0">
+            {/* Header */}
+            <header className="relative z-10 flex items-start justify-between gap-2 px-3 pt-[calc(0.75rem+env(safe-area-inset-top))]">
+              <div className="flex items-start gap-2 min-w-0">
+                <button onClick={() => navigate(-1)} title="Quay lại" className="mt-0.5 p-1 text-white active:scale-95 cursor-pointer shrink-0">
+                  <ArrowLeft className="w-6 h-6" />
+                </button>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h1 className="text-lg sm:text-2xl font-black tracking-wide truncate drop-shadow">
+                      {isLongHo ? "BACCARAT LONG HỔ" : "BACCARAT"}
+                    </h1>
+                    <span className="rounded-md bg-gradient-to-b from-[#f7d774] to-[#d4a017] px-1.5 py-0.5 text-[10px] sm:text-xs font-black text-[#3c2f00] shadow">
+                      LIVE
+                    </span>
+                  </div>
+                  <div className="text-[11px] sm:text-sm text-white/85 leading-snug drop-shadow">
+                    <div>Min {fmtShort(minBet)} - Max {fmtShort(maxBet)}</div>
+                    <div>Dealer: Linh</div>
+                    <div>Round ID: #{roundId}</div>
+                  </div>
                 </div>
-                <div className="text-[11px] sm:text-sm text-white/85 leading-snug drop-shadow">
-                  <div>Min {fmtShort(minBet)} - Max {fmtShort(maxBet)}</div>
-                  <div>Dealer: Linh</div>
-                  <div>Round ID: #{roundId}</div>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button className={iconBtn} title={soundOn ? "Tắt âm thanh" : "Bật âm thanh"} onClick={() => setSoundOn((v) => !v)}>
+                  {soundOn ? <Volume2 className="w-[18px] h-[18px]" /> : <VolumeX className="w-[18px] h-[18px]" />}
+                </button>
+                <button className={iconBtn} title="Hỗ trợ trực tuyến" onClick={() => navigate("/support")}>
+                  <MessageCircle className="w-[18px] h-[18px]" />
+                </button>
+                <button className={iconBtn} title="Lịch sử cược" onClick={() => setShowMyBets(true)}>
+                  <History className="w-[18px] h-[18px]" />
+                </button>
+                <button className={iconBtn} title="Luật chơi" onClick={() => setShowRules(true)}>
+                  <HelpCircle className="w-[18px] h-[18px]" />
+                </button>
+              </div>
+            </header>
+
+            {/* Thời gian cược */}
+            <div className="relative z-10 px-3 mt-3">
+              <div className="inline-flex items-center gap-2.5 rounded-full border border-[#d4af37]/80 bg-black/70 backdrop-blur-md pl-2.5 pr-5 py-1.5 shadow-[0_0_14px_rgba(212,175,55,0.3)]">
+                <Timer className={`w-7 h-7 ${timerSeconds <= 10 ? "text-red-400 animate-pulse" : "text-[#f2ca50]"}`} />
+                <div className="leading-tight">
+                  <div className="text-sm font-bold text-white">{phaseLabel.vi}</div>
+                  <div className="text-xs text-[#f2ca50]">
+                    {phaseLabel.en}: <span className={`font-black tabular-nums ${timerSeconds <= 10 ? "text-red-400" : ""}`}>{timerLabel}</span>
+                  </div>
                 </div>
               </div>
             </div>
-
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button className={iconBtn} title={soundOn ? "Tắt âm thanh" : "Bật âm thanh"} onClick={() => setSoundOn((v) => !v)}>
-                {soundOn ? <Volume2 className="w-[18px] h-[18px]" /> : <VolumeX className="w-[18px] h-[18px]" />}
-              </button>
-              <button className={iconBtn} title="Hỗ trợ trực tuyến" onClick={() => navigate("/support")}>
-                <MessageCircle className="w-[18px] h-[18px]" />
-              </button>
-              <button className={iconBtn} title="Lịch sử cược" onClick={() => setShowMyBets(true)}>
-                <History className="w-[18px] h-[18px]" />
-              </button>
-              <button className={iconBtn} title="Luật chơi" onClick={() => setShowRules(true)}>
-                <HelpCircle className="w-[18px] h-[18px]" />
-              </button>
-            </div>
-          </header>
-
-          {/* Thời gian cược */}
-          <div className="relative z-10 px-3 mt-3">
-            <div className="inline-flex items-center gap-2.5 rounded-full border border-[#d4af37]/80 bg-black/70 backdrop-blur-md pl-2.5 pr-5 py-1.5 shadow-[0_0_14px_rgba(212,175,55,0.3)]">
-              <Timer className={`w-7 h-7 ${timerSeconds <= 10 ? "text-red-400 animate-pulse" : "text-[#f2ca50]"}`} />
-              <div className="leading-tight">
-                <div className="text-sm font-bold text-white">{phaseLabel.vi}</div>
-                <div className="text-xs text-[#f2ca50]">
-                  {phaseLabel.en}: <span className={`font-black tabular-nums ${timerSeconds <= 10 ? "text-red-400" : ""}`}>{timerLabel}</span>
-                </div>
-              </div>
             </div>
           </div>
 
-          {/* Khoảng trống để lộ dealer */}
-          <div className="h-[22vh] min-h-[120px] max-h-[220px]" />
-
           {/* Bàn bài nỉ xanh */}
-          <div className="relative z-10 felt-table rounded-t-[50%_40px] sm:rounded-t-[50%_56px] border-t-4 border-[#c9a13b] pt-4 shadow-[0_-10px_30px_rgba(0,0,0,0.6)]">
+          <div className="relative z-10 -mt-6 felt-table rounded-t-[50%_40px] sm:rounded-t-[50%_56px] border-t-4 border-[#c9a13b] pt-4 shadow-[0_-10px_30px_rgba(0,0,0,0.6)]">
             <div className="felt-inner mx-2 rounded-t-[50%_36px] border-t-2 border-[#c9a13b]/70 pt-3 pb-4 px-3">
               <div className="grid grid-cols-[1fr_auto_1fr] items-start">
                 {/* PLAYER */}
