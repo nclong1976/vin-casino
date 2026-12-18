@@ -68,15 +68,6 @@ function CasinoChip({ chip, size = 44, className = "" }) {
   );
 }
 
-// Chọn màu chip để hiển thị số tiền đã đặt trên ô cược (chip lớn nhất
-// không vượt quá số tiền).
-function chipForAmount(amount) {
-  const fixed = CHIP_VALUES.filter((c) => !c.isPercent);
-  let pick = fixed[0];
-  for (const c of fixed) if (amount >= c.value) pick = c;
-  return pick;
-}
-
 // Lá bài tách thành component riêng + React.memo: khi 1 lá lật (đổi
 // isFlipped), chỉ đúng lá đó re-render, các lá còn lại bail-out qua so
 // sánh shallow props - tránh re-render toàn bàn chơi mỗi 300ms trong lúc
@@ -108,6 +99,178 @@ const PlayingCard = React.memo(function PlayingCard({ card, isFlipped, isWinner,
         </div>
       </div>
     </div>
+  );
+});
+
+// ===================== BÀN CƯỢC NỈ (SVG) =====================
+// Mặt bàn in các ô cược theo vòng cung đồng tâm như bàn baccarat thật,
+// nhìn từ ghế người chơi (tâm vòng cung nằm phía dealer). Toạ độ trong
+// viewBox 400 x 200; cả mặt bàn được nghiêng phối cảnh bằng CSS.
+const ARC_CX = 200;
+const ARC_CY = -200;
+const arcY = (r, x) => ARC_CY + Math.sqrt(r * r - (x - ARC_CX) * (x - ARC_CX));
+const f = (n) => n.toFixed(1);
+// Dải vành khăn giữa 2 bán kính r1 < r2, giới hạn bởi x trong [xa, xb].
+function bandPath(r1, r2, xa, xb) {
+  return `M${xa},${f(arcY(r2, xa))} A${r2},${r2} 0 0 0 ${xb},${f(arcY(r2, xb))} L${xb},${f(arcY(r1, xb))} A${r1},${r1} 0 0 1 ${xa},${f(arcY(r1, xa))} Z`;
+}
+function arcPath(r, xa, xb) {
+  return `M${xa},${f(arcY(r, xa))} A${r},${r} 0 0 0 ${xb},${f(arcY(r, xb))}`;
+}
+
+// Tách số tiền thành chồng chip thật (mệnh giá lớn nằm dưới), tối đa 8 chip.
+const STACK_CHIPS = CHIP_VALUES.filter((c) => !c.isPercent).sort((a, b) => b.value - a.value);
+function chipStackFor(amount) {
+  const out = [];
+  let rest = amount;
+  for (const c of STACK_CHIPS) {
+    while (rest >= c.value && out.length < 8) {
+      out.push(c);
+      rest -= c.value;
+    }
+  }
+  if (out.length === 0) out.push(STACK_CHIPS[STACK_CHIPS.length - 1]);
+  return out;
+}
+
+function SvgChip({ chip, top }) {
+  return (
+    <g>
+      <circle r="11" fill={chip.color} stroke="rgba(0,0,0,0.45)" strokeWidth="0.8" />
+      <circle r="9.4" fill="none" stroke="#fff" strokeWidth="2.6" strokeDasharray="3.69 3.69" opacity="0.95" />
+      <circle r="6.6" fill={chip.color} stroke="rgba(255,255,255,0.8)" strokeWidth="0.6" strokeDasharray="1.2 1" />
+      {top && (
+        <text y="1.9" textAnchor="middle" fontSize={chip.label.length > 3 ? 4.3 : 5.2} fontWeight="900" fill={chip.text}>
+          {chip.label}
+        </text>
+      )}
+    </g>
+  );
+}
+
+// Vị trí đặt chồng chip + nhãn số tiền của từng ô.
+const ZONE_SPOTS = {
+  player: { x: 272, y: arcY(361, 272), tag: "right" },
+  banker: { x: 272, y: arcY(312, 272), tag: "right" },
+  tie: { x: 272, y: arcY(269, 272), tag: "right" },
+  tiger: { x: 270, y: 24, tag: "right" },
+  player_pair: { x: 41, y: 122, tag: "below" },
+  banker_pair: { x: 359, y: 122, tag: "below" },
+};
+
+function ChipStack({ zoneKey, amount, canClear, onClear }) {
+  const spot = ZONE_SPOTS[zoneKey];
+  const stack = chipStackFor(amount);
+  const label = fmtShort(amount);
+  const tagW = 12 + label.length * 4.6 + (canClear ? 8 : 0);
+  const tagX = spot.tag === "right" ? spot.x + 14 : spot.x - tagW / 2;
+  const tagY = spot.tag === "right" ? spot.y - 6 : spot.y + 13;
+  return (
+    <g style={{ pointerEvents: "none" }}>
+      <ellipse cx={spot.x + 1.5} cy={spot.y + 3} rx="13" ry="9" fill="rgba(0,0,0,0.45)" filter="url(#bc-soft)" />
+      {stack.map((chip, i) => (
+        <g key={`${zoneKey}-${i}-${chip.label}`} className="chip-drop">
+          <g transform={`translate(${spot.x},${f(spot.y - i * 2.6)})`}>
+            <SvgChip chip={chip} top={i === stack.length - 1} />
+          </g>
+        </g>
+      ))}
+      <g
+        style={{ pointerEvents: canClear ? "auto" : "none", cursor: canClear ? "pointer" : "default" }}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (canClear) onClear(zoneKey, e);
+        }}
+      >
+        <rect x={tagX} y={tagY} width={tagW} height="12" rx="6" fill="rgba(0,0,0,0.72)" stroke="rgba(242,202,80,0.7)" strokeWidth="0.6" />
+        <text x={tagX + 6} y={tagY + 8.6} fontSize="8" fontWeight="900" fill="#f2ca50">{label}</text>
+        {canClear && (
+          <text x={tagX + tagW - 7.5} y={tagY + 8.8} fontSize="8.5" fontWeight="700" fill="rgba(255,255,255,0.75)">×</text>
+        )}
+      </g>
+    </g>
+  );
+}
+
+const FeltBetLayout = React.memo(function FeltBetLayout({ bets, winningZones, phase, odds205, onZone, onClear }) {
+  const canClear = phase === "betting";
+  const zones = [
+    { key: "player_pair", d: bandPath(300, 386, 8, 74), fill: "#3b82f6" },
+    { key: "banker_pair", d: bandPath(300, 386, 326, 392), fill: "#ef4444" },
+    { key: "tie", d: bandPath(250, 288, 78, 322), fill: "#22c55e" },
+    { key: "banker", d: bandPath(288, 336, 78, 322), fill: "#ef4444" },
+    { key: "player", d: bandPath(336, 386, 78, 322), fill: "#3b82f6" },
+  ];
+  const zoneClass = (key) => `bc-zone ${winningZones.includes(key) ? "bc-zone-win" : ""} ${bets[key] > 0 ? "bc-zone-bet" : ""}`;
+
+  return (
+    <svg viewBox="0 -2 400 196" className="w-full h-auto block overflow-visible" style={{ fontFamily: "'Be Vietnam Pro', sans-serif" }}>
+      <defs>
+        <filter id="bc-soft" x="-50%" y="-50%" width="200%" height="200%">
+          <feGaussianBlur stdDeviation="1.6" />
+        </filter>
+        <path id="bc-tie-t" d={arcPath(272, 60, 340)} />
+        <path id="bc-tie-s" d={arcPath(284, 60, 340)} />
+        <path id="bc-bk-t" d={arcPath(315, 60, 340)} />
+        <path id="bc-bk-s" d={arcPath(330, 60, 340)} />
+        <path id="bc-pl-t" d={arcPath(363, 60, 340)} />
+        <path id="bc-pl-s" d={arcPath(379, 60, 340)} />
+      </defs>
+
+      {/* Các ô cược in trên nỉ */}
+      {zones.map((z) => (
+        <path
+          key={z.key}
+          d={z.d}
+          className={zoneClass(z.key)}
+          style={{ "--zc": z.fill }}
+          onClick={() => onZone(z.key)}
+        />
+      ))}
+      <rect
+        x="146" y="7" width="108" height="34" rx="17"
+        className={zoneClass("tiger")}
+        style={{ "--zc": "#f2ca50" }}
+        onClick={() => onZone("tiger")}
+      />
+
+      {/* Chữ in trên bàn (không bắt sự kiện để chạm xuyên xuống ô) */}
+      <g style={{ pointerEvents: "none" }} className="bc-print">
+        <text fontSize="15" fontWeight="900" fill="#7ee2a4" letterSpacing="2">
+          <textPath href="#bc-tie-t" startOffset="50%" textAnchor="middle">TIE · HÒA</textPath>
+        </text>
+        <text fontSize="8" fontWeight="700" fill="#e9dcb4">
+          <textPath href="#bc-tie-s" startOffset="50%" textAnchor="middle">TRẢ 8 : 1</textPath>
+        </text>
+        <text fontSize="19" fontWeight="900" fill="#ff8a8a" letterSpacing="3">
+          <textPath href="#bc-bk-t" startOffset="50%" textAnchor="middle">BANKER</textPath>
+        </text>
+        <text fontSize="8" fontWeight="700" fill="#e9dcb4" letterSpacing="1">
+          <textPath href="#bc-bk-s" startOffset="50%" textAnchor="middle">{`NHÀ CÁI · ${odds205 ? "1.1 : 1" : "0.95 : 1"}`}</textPath>
+        </text>
+        <text fontSize="21" fontWeight="900" fill="#8ec5ff" letterSpacing="3">
+          <textPath href="#bc-pl-t" startOffset="50%" textAnchor="middle">PLAYER</textPath>
+        </text>
+        <text fontSize="8" fontWeight="700" fill="#e9dcb4" letterSpacing="1">
+          <textPath href="#bc-pl-s" startOffset="50%" textAnchor="middle">{`NHÀ CON · ${odds205 ? "1.1 : 1" : "1 : 1"}`}</textPath>
+        </text>
+
+        <text x="200" y="22" textAnchor="middle" fontSize="11" fontWeight="900" fill="#f2ca50" letterSpacing="1.5">TIGER</text>
+        <text x="200" y="34" textAnchor="middle" fontSize="7" fontWeight="700" fill="#e9dcb4">SUPER 6 · 40 : 1</text>
+
+        <text x="41" y="72" textAnchor="middle" fontSize="11" fontWeight="900" fill="#8ec5ff">P PAIR</text>
+        <text x="41" y="83" textAnchor="middle" fontSize="7" fontWeight="700" fill="#e9dcb4">ĐÔI CON</text>
+        <text x="41" y="96" textAnchor="middle" fontSize="8" fontWeight="800" fill="#e9dcb4">11 : 1</text>
+        <text x="359" y="72" textAnchor="middle" fontSize="11" fontWeight="900" fill="#ff8a8a">B PAIR</text>
+        <text x="359" y="83" textAnchor="middle" fontSize="7" fontWeight="700" fill="#e9dcb4">ĐÔI CÁI</text>
+        <text x="359" y="96" textAnchor="middle" fontSize="8" fontWeight="800" fill="#e9dcb4">11 : 1</text>
+      </g>
+
+      {/* Chồng chip đã đặt */}
+      {Object.keys(ZONE_SPOTS).map((k) =>
+        bets[k] > 0 ? <ChipStack key={k} zoneKey={k} amount={bets[k]} canClear={canClear} onClear={onClear} /> : null
+      )}
+    </svg>
   );
 });
 
@@ -705,75 +868,6 @@ export default function TigerBaccarat() {
     ? { vi: "Đã khóa cược", en: "Dealing in" }
     : { vi: "Đang chia bài", en: "Dealing" };
 
-  const ZONE_TONES = {
-    blue: {
-      base: "bg-gradient-to-b from-[#173a6b]/90 to-[#0d2347]/90 border-[#3b82f6]/70",
-      glow: "shadow-[0_0_18px_rgba(59,130,246,0.55)] border-[#60a5fa]",
-      title: "text-[#7cb7ff]",
-    },
-    red: {
-      base: "bg-gradient-to-b from-[#6b1820]/90 to-[#45101a]/90 border-[#ef4444]/70",
-      glow: "shadow-[0_0_18px_rgba(239,68,68,0.55)] border-[#f87171]",
-      title: "text-[#ff7b7b]",
-    },
-    green: {
-      base: "bg-gradient-to-b from-[#14532d]/90 to-[#0b3a1f]/90 border-[#22c55e]/70",
-      glow: "shadow-[0_0_18px_rgba(34,197,94,0.55)] border-[#4ade80]",
-      title: "text-[#6ee7a0]",
-    },
-    gold: {
-      base: "bg-gradient-to-b from-[#1e293b]/90 to-[#0f172a]/90 border-[#d4af37]/50",
-      glow: "shadow-[0_0_18px_rgba(212,175,55,0.55)] border-[#f2ca50]",
-      title: "text-[#f2ca50]",
-    },
-  };
-
-  const renderZone = (zoneKey, { tone, title, subtitle, odds, big = false, className = "" }) => {
-    const t = ZONE_TONES[tone];
-    const amount = bets[zoneKey] || 0;
-    const isWin = winningZones.includes(zoneKey);
-    const chip = amount > 0 ? chipForAmount(amount) : null;
-    return (
-      <button
-        type="button"
-        onClick={() => placeChipOnZone(zoneKey)}
-        className={`relative rounded-xl border-2 backdrop-blur-sm flex flex-col items-center justify-center text-center transition-all select-none cursor-pointer active:scale-[0.98] ${t.base} ${
-          isWin ? `${t.glow} animate-pulse` : amount > 0 ? t.glow : ""
-        } ${big ? "py-3 min-h-[110px] sm:min-h-[130px]" : "py-2 min-h-[64px]"} ${className}`}
-      >
-        <span className={`font-black leading-tight uppercase tracking-wide ${t.title} ${big ? "text-xl sm:text-2xl" : "text-xs sm:text-base whitespace-nowrap"}`}>
-          {title}
-        </span>
-        {subtitle && (
-          <span className={`font-bold leading-tight uppercase ${t.title} ${big ? "text-base sm:text-lg" : "text-[9px] sm:text-xs whitespace-nowrap"}`}>
-            {subtitle}
-          </span>
-        )}
-        <span className={`text-white/85 font-semibold ${big ? "text-sm mt-0.5" : "text-[11px]"}`}>{odds}</span>
-
-        {amount > 0 && (
-          <div className={`flex items-center gap-1 ${big ? "mt-2" : "mt-1"}`}>
-            <CasinoChip chip={chip} size={big ? 30 : 22} />
-            <span className="ml-0.5 rounded-full bg-black/60 border border-white/20 px-1.5 py-0.5 text-[10px] font-black text-[#f2ca50] tabular-nums">
-              {fmtShort(amount)}
-            </span>
-          </div>
-        )}
-
-        {amount > 0 && phase === "betting" && (
-          <span
-            role="button"
-            aria-label="Hủy cược ô này"
-            onClick={(e) => handleClearSingleZone(zoneKey, e)}
-            className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/60 border border-white/20 flex items-center justify-center text-white/80 hover:text-white"
-          >
-            <X className="w-3 h-3" />
-          </span>
-        )}
-      </button>
-    );
-  };
-
   const iconBtn =
     "w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#1b2333]/85 border border-white/10 flex items-center justify-center text-white/90 backdrop-blur-md active:scale-95 transition-transform cursor-pointer";
 
@@ -825,11 +919,48 @@ export default function TigerBaccarat() {
           font-weight: 900; letter-spacing: -0.02em; line-height: 1;
           text-shadow: 0 1px 2px rgba(0,0,0,0.5);
         }
-        .felt-table {
-          background: radial-gradient(120% 90% at 50% 0%, #1f7a4d 0%, #135c39 45%, #0c3f28 100%);
+        .felt {
+          position: relative;
+          background:
+            radial-gradient(130% 70% at 50% 0%, rgba(255,255,255,0.10), transparent 60%),
+            radial-gradient(120% 100% at 50% 30%, #1b7a49 0%, #11603a 45%, #0a4127 100%);
         }
-        .felt-inner {
-          background: radial-gradient(120% 100% at 50% 0%, #19355f 0%, #10264a 60%, #0b1b36 100%);
+        .felt::after {
+          content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0.35; mix-blend-mode: overlay;
+          background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+        }
+        .felt-print-line { border-color: rgba(233,220,180,0.55); }
+        .felt-label { background: #15683f; border-radius: 4px; }
+        .bet-plane {
+          transform: perspective(620px) rotateX(26deg) scale(1.06);
+          transform-origin: 50% 100%;
+        }
+        .bc-zone {
+          fill: var(--zc); fill-opacity: 0.13;
+          stroke: #e9dcb4; stroke-opacity: 0.75; stroke-width: 1.4;
+          cursor: pointer; transition: fill-opacity 0.2s;
+        }
+        .bc-zone:hover { fill-opacity: 0.22; }
+        .bc-zone:active { fill-opacity: 0.32; }
+        .bc-zone-bet { fill-opacity: 0.2; }
+        .bc-zone-win { animation: bc-win 0.7s ease-in-out infinite alternate; stroke: #f2ca50; stroke-opacity: 1; stroke-width: 2.4; }
+        @keyframes bc-win { from { fill-opacity: 0.15; } to { fill-opacity: 0.55; } }
+        .bc-print text { paint-order: stroke; stroke: rgba(0,0,0,0.25); stroke-width: 0.6px; }
+        .chip-drop { animation: chip-drop 0.32s cubic-bezier(0.2, 1.4, 0.4, 1) both; }
+        @keyframes chip-drop {
+          from { transform: translateY(-34px) scale(1.25); opacity: 0; }
+          to { transform: translateY(0) scale(1); opacity: 1; }
+        }
+        .chip-drop { transform-box: fill-box; transform-origin: center; }
+        .leather-rail {
+          background:
+            radial-gradient(120% 140% at 50% -20%, rgba(255,255,255,0.18), transparent 45%),
+            linear-gradient(180deg, #5a3520 0%, #3a2112 45%, #24140a 100%);
+          box-shadow: inset 0 2px 0 rgba(255,255,255,0.15), inset 0 -6px 12px rgba(0,0,0,0.6), 0 -6px 14px rgba(0,0,0,0.5);
+        }
+        .chip-tray {
+          background: linear-gradient(180deg, #140b05, #2a170b);
+          box-shadow: inset 0 4px 8px rgba(0,0,0,0.85), inset 0 -1px 0 rgba(255,255,255,0.08);
         }
       `}</style>
 
@@ -897,105 +1028,105 @@ export default function TigerBaccarat() {
             </div>
           </div>
 
-          {/* Bàn bài nỉ xanh */}
-          <div className="relative z-10 -mt-6 felt-table rounded-t-[50%_40px] sm:rounded-t-[50%_56px] border-t-4 border-[#c9a13b] pt-4 shadow-[0_-10px_30px_rgba(0,0,0,0.6)]">
-            <div className="felt-inner mx-2 rounded-t-[50%_36px] border-t-2 border-[#c9a13b]/70 pt-3 pb-4 px-3">
-              <div className="grid grid-cols-[1fr_auto_1fr] items-start">
-                {/* PLAYER */}
-                <div className="flex flex-col items-center gap-2">
-                  <span className="text-[#5aa2ff] font-black tracking-[0.2em] text-sm sm:text-base drop-shadow">PLAYER</span>
-                  <div className="flex gap-1">
-                    {(playerCards.length > 0 ? playerCards : [null, null]).map((card, idx) => (
-                      <PlayingCard
-                        key={idx}
-                        card={card}
-                        side="player"
-                        isFlipped={flippedCards.player.includes(idx)}
-                        isWinner={phase === "revealed" && winningZones.includes("player")}
-                      />
-                    ))}
+          {/* ===== Mặt bàn nỉ liền khối: ô bài + ô cược + thanh tựa da ===== */}
+          <div className="relative z-10 -mt-6">
+            {/* Viền gỗ/vàng mép bàn phía dealer */}
+            <div className="h-2 rounded-t-[50%_14px] bg-gradient-to-b from-[#e3c06a] via-[#b8892c] to-[#7a5a1c] shadow-[0_-6px_16px_rgba(0,0,0,0.55)]" />
+            <div className="felt pt-3">
+              {/* Ô đặt bài in trên nỉ */}
+              <div className="relative z-10 px-4 grid grid-cols-2 gap-3">
+                {[
+                  { side: "player", label: "PLAYER", color: "text-[#8ec5ff]", cards: playerCards, flipped: flippedCards.player, show: showPScore, score: getHandScore(flippedPlayer), badge: "bg-[#1d4ed8] border-[#93c5fd]" },
+                  { side: "banker", label: "BANKER", color: "text-[#ff8a8a]", cards: bankerCards, flipped: flippedCards.banker, show: showBScore, score: getHandScore(flippedBanker), badge: "bg-[#b91c1c] border-[#fca5a5]" },
+                ].map((h) => (
+                  <div key={h.side} className="relative rounded-xl border-2 border-dashed felt-print-line px-2 pt-5 pb-2 flex flex-col items-center">
+                    <span className={`absolute -top-2.5 left-1/2 -translate-x-1/2 px-2 felt-label font-black tracking-[0.25em] text-xs sm:text-sm ${h.color}`}>
+                      {h.label}
+                    </span>
+                    <div className="flex gap-1 min-h-[4.3rem] sm:min-h-20">
+                      {(h.cards.length > 0 ? h.cards : [null, null]).map((card, idx) => (
+                        <PlayingCard
+                          key={idx}
+                          card={card}
+                          side={h.side}
+                          isFlipped={h.flipped.includes(idx)}
+                          isWinner={phase === "revealed" && winningZones.includes(h.side)}
+                        />
+                      ))}
+                    </div>
+                    <span
+                      className={`absolute -bottom-3 right-2 min-w-[30px] h-7 px-1.5 rounded-md flex items-center justify-center text-base font-black border shadow-lg transition-opacity ${h.badge} ${h.show ? "opacity-100" : "opacity-0"}`}
+                    >
+                      {h.score}
+                    </span>
                   </div>
-                  <span className={`min-w-[34px] h-8 px-2 rounded-md flex items-center justify-center text-lg font-black border ${showPScore ? "bg-[#1d4ed8] border-[#60a5fa] text-white" : "bg-[#1d4ed8]/30 border-[#60a5fa]/30 text-white/40"}`}>
-                    {showPScore ? getHandScore(flippedPlayer) : "-"}
-                  </span>
-                </div>
-
-                <div className="self-stretch w-px bg-white/25 mx-3 my-6" />
-
-                {/* BANKER */}
-                <div className="flex flex-col items-center gap-2">
-                  <span className="text-[#ff5a5a] font-black tracking-[0.2em] text-sm sm:text-base drop-shadow">BANKER</span>
-                  <div className="flex gap-1">
-                    {(bankerCards.length > 0 ? bankerCards : [null, null]).map((card, idx) => (
-                      <PlayingCard
-                        key={idx}
-                        card={card}
-                        side="banker"
-                        isFlipped={flippedCards.banker.includes(idx)}
-                        isWinner={phase === "revealed" && winningZones.includes("banker")}
-                      />
-                    ))}
-                  </div>
-                  <span className={`min-w-[34px] h-8 px-2 rounded-md flex items-center justify-center text-lg font-black border ${showBScore ? "bg-[#b91c1c] border-[#f87171] text-white" : "bg-[#b91c1c]/30 border-[#f87171]/30 text-white/40"}`}>
-                    {showBScore ? getHandScore(flippedBanker) : "-"}
-                  </span>
-                </div>
+                ))}
               </div>
 
-              {phase === "revealed" && (
-                <div className="mt-3 text-center text-sm font-black text-[#f2ca50] drop-shadow">
-                  {pScore > bScore ? "PLAYER THẮNG" : bScore > pScore ? "BANKER THẮNG" : "HÒA"} • {pScore} - {bScore}
+              <div className="relative z-10 h-6 flex items-center justify-center">
+                {phase === "revealed" && (
+                  <span className="text-xs font-black text-[#f2ca50] drop-shadow">
+                    {pScore > bScore ? "PLAYER THẮNG" : bScore > pScore ? "BANKER THẮNG" : "HÒA"} • {pScore} - {bScore}
+                  </span>
+                )}
+                {phase === "waiting_timer" && (
+                  <span className="text-[11px] font-bold text-amber-200">Đã khóa cược! Bài sẽ lật khi đồng hồ về 00:00</span>
+                )}
+                {phase === "betting" && selectedChipIndex === null && (
+                  <span className="text-[11px] font-semibold text-[#e9dcb4]/80">Chọn chip trong khay rồi chạm lên ô cược</span>
+                )}
+              </div>
+
+              {/* Mặt cược nghiêng phối cảnh theo góc nhìn người ngồi */}
+              <div className="relative z-10 px-1 pb-1 -mt-[11%]">
+                <div className="bet-plane">
+                  <FeltBetLayout
+                    bets={bets}
+                    winningZones={winningZones}
+                    phase={phase}
+                    odds205={odds205}
+                    onZone={placeChipOnZone}
+                    onClear={handleClearSingleZone}
+                  />
                 </div>
-              )}
-              {phase === "waiting_timer" && (
-                <div className="mt-3 text-center text-xs font-bold text-amber-200">
-                  Đã khóa cược! Bài sẽ lật khi đồng hồ về 00:00
-                </div>
-              )}
+              </div>
+            </div>
+
+            {/* Thanh tựa tay bọc da + khay chip */}
+            <div className="leather-rail relative rounded-t-[28px] -mt-3 pt-3 pb-3 px-2">
+              <div className="absolute inset-x-6 top-1 h-px bg-[#e3c06a]/50" />
+              <div className="chip-tray rounded-full px-2 py-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                {CHIP_VALUES.map((chip, idx) => {
+                  const isSelected = selectedChipIndex === idx;
+                  const insufficient = computeChipAmount(chip) > balance;
+                  return (
+                    <button
+                      key={chip.label}
+                      disabled={insufficient || isPlacingBet}
+                      onClick={() => {
+                        initAudio();
+                        setSelectedChipIndex(isSelected ? null : idx);
+                      }}
+                      className={`shrink-0 rounded-full transition-all duration-200 ${
+                        insufficient
+                          ? "opacity-30 grayscale cursor-not-allowed"
+                          : isSelected
+                          ? "-translate-y-2 scale-110 shadow-[0_0_16px_4px_rgba(242,202,80,0.75)] cursor-pointer"
+                          : "hover:-translate-y-1 cursor-pointer"
+                      }`}
+                    >
+                      <CasinoChip chip={chip} size={40} />
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
         </section>
 
-        {/* ===== Khu vực đặt cược ===== */}
-        <section className="relative flex-1 bg-gradient-to-b from-[#0f1a2e] to-[#0b1120] px-3 pt-3 pb-3">
-          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,2fr)_minmax(0,1fr)] gap-1.5 sm:gap-2">
-            {renderZone("player_pair", { tone: "blue", title: "P PAIR", subtitle: "ĐÔI CON", odds: "11:1", className: "row-span-2" })}
-            {renderZone("player", { tone: "blue", title: "PLAYER", subtitle: "NHÀ CON", odds: odds205 ? "1.1:1" : "1:1", big: true })}
-            {renderZone("banker", { tone: "red", title: "BANKER", subtitle: "NHÀ CÁI", odds: odds205 ? "1.1:1" : "0.95:1", big: true })}
-            {renderZone("banker_pair", { tone: "red", title: "B PAIR", subtitle: "ĐÔI CÁI", odds: "11:1", className: "row-span-2" })}
-            {renderZone("tie", { tone: "green", title: "TIE / HÒA", odds: "8:1" })}
-            {renderZone("tiger", { tone: "gold", title: "TIGER", subtitle: "SUPER 6", odds: "40:1" })}
-          </div>
-
-          {/* Chip selector */}
-          <div className="mt-4 -mx-3 px-3 flex items-center gap-2 overflow-x-auto no-scrollbar py-2">
-            {CHIP_VALUES.map((chip, idx) => {
-              const isSelected = selectedChipIndex === idx;
-              const insufficient = computeChipAmount(chip) > balance;
-              return (
-                <button
-                  key={chip.label}
-                  disabled={insufficient || isPlacingBet}
-                  onClick={() => {
-                    initAudio();
-                    setSelectedChipIndex(isSelected ? null : idx);
-                  }}
-                  className={`shrink-0 rounded-full transition-all ${
-                    insufficient
-                      ? "opacity-30 grayscale cursor-not-allowed"
-                      : isSelected
-                      ? "-translate-y-1 scale-110 ring-[3px] ring-[#f2ca50] ring-offset-2 ring-offset-[#0b1120] shadow-[0_0_18px_rgba(242,202,80,0.8)] cursor-pointer"
-                      : "hover:-translate-y-0.5 cursor-pointer"
-                  }`}
-                >
-                  <CasinoChip chip={chip} size={46} />
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Action buttons */}
-          <div className="mt-3 grid grid-cols-4 gap-2">
+        {/* ===== Nút thao tác ===== */}
+        <section className="relative flex-1 bg-gradient-to-b from-[#1a0f07] to-[#0b1120] px-3 pt-3 pb-3">
+          <div className="grid grid-cols-4 gap-2">
             <button
               onClick={handleCancelBets}
               disabled={phase !== "betting" || totalPlacedBet === 0}
