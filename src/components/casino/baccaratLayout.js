@@ -7,12 +7,8 @@ export const CHIP_VALUES = [
   { label: "10K", value: 10000, color: "#9ca3af", text: "#111827" },
   { label: "50K", value: 50000, color: "#dc2626", text: "#ffffff" },
   { label: "100K", value: 100000, color: "#1d4ed8", text: "#ffffff" },
-  { label: "200K", value: 200000, color: "#15803d", text: "#ffffff" },
-  { label: "50%", value: 0.5, isPercent: true, color: "#f59e0b", text: "#ffffff" },
-  { label: "500K", value: 500000, color: "#b91c1c", text: "#ffffff" },
+  { label: "500K", value: 500000, color: "#15803d", text: "#ffffff" },
   { label: "1M", value: 1000000, color: "#18181b", text: "#ffffff" },
-  { label: "2M", value: 2000000, color: "#7e22ce", text: "#ffffff" },
-  { label: "5M", value: 5000000, color: "#ca8a04", text: "#ffffff" },
 ];
 
 export const ARC_CX = 200;
@@ -73,7 +69,7 @@ export const fmtShort = (n) => {
 };
 
 export const zoneLabels = (odds205) => ({
-  player: { title: "PLAYER", sub: `NHÀ CON · ${odds205 ? "1.1 : 1" : "1 : 1"}`, color: "#8ec5ff" },
+  player: { title: "PLAYER", sub: `NHÀ CON · ${odds205 ? "1.1 : 1" : "0.95 : 1"}`, color: "#8ec5ff" },
   banker: { title: "BANKER", sub: `NHÀ CÁI · ${odds205 ? "1.1 : 1" : "0.95 : 1"}`, color: "#ff8a8a" },
   tie: { title: "TIE · HÒA", sub: "TRẢ 8 : 1", color: "#7ee2a4" },
 });

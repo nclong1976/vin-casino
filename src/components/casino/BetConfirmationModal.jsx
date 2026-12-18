@@ -8,7 +8,7 @@ const ZONE_LABELS = {
   player_pair: { label: "Player Pair", odds: "11:1" },
   tie: { label: "Tie - Hòa", odds: "8:1" },
   banker_pair: { label: "Banker Pair", odds: "11:1" },
-  player: { label: "Player", odds: "1:1" },
+  player: { label: "Player", odds: "0.95:1" },
   tiger: { label: "Tiger", odds: "40:1" },
   banker: { label: "Banker", odds: "0.95:1" },
 };

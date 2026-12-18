@@ -180,6 +180,46 @@ function drawHighlight(canvas, keys, color) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
 }
 
+// Ô đang được chọn: viền vàng phát sáng như đèn LED dưới mặt nỉ
+function drawSelection(canvas, keys) {
+  const ctx = canvas.getContext("2d");
+  const sx = TEX_W / (TEX_X1 - TEX_X0);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, TEX_W, TEX_H);
+  ctx.setTransform(sx, 0, 0, sx, -TEX_X0 * sx, -TEX_Y0 * sx);
+  for (const z of ZONE_DEFS) {
+    if (!keys.includes(z.key)) continue;
+    const p = new Path2D(z.d);
+    ctx.save();
+    // quầng sáng tràn ra ngoài ô
+    ctx.shadowColor = "rgba(255,200,60,1)";
+    ctx.shadowBlur = 16 * sx;
+    ctx.strokeStyle = "rgba(255,196,60,0.9)";
+    ctx.lineWidth = 6;
+    ctx.stroke(p);
+    ctx.stroke(p);
+    // lòng ô sáng vàng, đậm dần ra mép
+    ctx.save();
+    ctx.clip(p);
+    ctx.shadowBlur = 14 * sx;
+    ctx.shadowColor = "rgba(255,220,110,1)";
+    ctx.fillStyle = "rgba(255,206,70,0.4)";
+    ctx.fill(p);
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = "rgba(255,226,130,0.75)";
+    ctx.stroke(p);
+    ctx.restore();
+    // viền LED
+    ctx.shadowBlur = 4 * sx;
+    ctx.shadowColor = "#fff3c4";
+    ctx.strokeStyle = "#fff6d6";
+    ctx.lineWidth = 2;
+    ctx.stroke(p);
+    ctx.restore();
+  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+}
+
 // ---------- Texture chip ----------
 const chipTexCache = new Map();
 function chipTextures(chip) {
@@ -267,7 +307,7 @@ function webglAvailable() {
 const CORE_ASPECT = 390 / 262;
 const CORE_FOV = 35;
 
-export default function BaccaratTable3D({ bets, winningZones, phase, odds205, onZone, onClear, onUnsupported }) {
+export default function BaccaratTable3D({ bets, winningZones, selectedZones = [], phase, odds205, onZone, onClear, onUnsupported }) {
   const wrapRef = useRef(null);
   const sceneRef = useRef(null); // { renderer, scene, camera, felt, highlight, ... }
   const [tags, setTags] = useState([]);
@@ -403,6 +443,20 @@ export default function BaccaratTable3D({ bets, winningZones, phase, odds205, on
     highlight.renderOrder = 2;
     scene.add(highlight);
 
+    // Lớp đèn ô đang chọn (tách khỏi lớp ô thắng)
+    const selFull = document.createElement("canvas");
+    selFull.width = TEX_W;
+    selFull.height = TEX_H;
+    const selTex = new THREE.CanvasTexture(selFull);
+    selTex.colorSpace = THREE.SRGBColorSpace;
+    const selection = new THREE.Mesh(
+      printGeo.clone(),
+      new THREE.MeshBasicMaterial({ map: selTex, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending })
+    );
+    selection.position.y = 0.004;
+    selection.renderOrder = 3;
+    scene.add(selection);
+
     // Thân bàn gỗ (dày) dưới mặt nỉ
     const bodyGeo = new THREE.ExtrudeGeometry(shape, { depth: 0.16, bevelEnabled: false, curveSegments: 64 });
     bodyGeo.rotateX(-Math.PI / 2);
@@ -482,6 +536,10 @@ export default function BaccaratTable3D({ bets, winningZones, phase, odds205, on
       highlight,
       hlFull,
       hlTex,
+      selection,
+      selFull,
+      selTex,
+      selActive: false,
       chipGroup,
       chipGeo,
       stacks: {}, // zoneKey -> [{ mesh, label }]
@@ -533,6 +591,11 @@ export default function BaccaratTable3D({ bets, winningZones, phase, odds205, on
           return true;
         });
       }
+      if (state.selActive) {
+        active = true;
+        // "thở" nhẹ như đèn
+        selection.material.opacity = 0.8 + 0.2 * Math.sin(now / 220);
+      }
       if (state.winPulse) {
         active = true;
         highlight.material.opacity = 0.35 + 0.3 * Math.sin(now / 140);
@@ -579,10 +642,6 @@ export default function BaccaratTable3D({ bets, winningZones, phase, odds205, on
       const ordered = [...zonePaths].sort((a, b) => (a.key === "tiger" ? -1 : b.key === "tiger" ? 1 : 0));
       const zone = ordered.find((z) => hitCtx.isPointInPath(z.p, lx, ly));
       if (!zone) return;
-      // nháy sáng ô vừa chạm
-      drawHighlight(hlFull, [zone.key], "rgba(255,255,255,0.35)");
-      hlTex.needsUpdate = true;
-      if (!state.winPulse) state.flashUntil = performance.now() + 300;
       onZoneRef.current?.(zone.key);
     };
     renderer.domElement.addEventListener("pointerdown", onDown);
@@ -610,6 +669,9 @@ export default function BaccaratTable3D({ bets, winningZones, phase, odds205, on
       });
       feltTex.dispose();
       hlTex.dispose();
+      selTex.dispose();
+      selection.geometry.dispose();
+      selection.material.dispose();
       renderer.dispose();
       renderer.domElement.remove();
       sceneRef.current = null;
@@ -625,6 +687,19 @@ export default function BaccaratTable3D({ bets, winningZones, phase, odds205, on
     s.feltTex.needsUpdate = true;
     s.dirty = true;
   }, [odds205]);
+
+  // ---------- Ô đang chọn phát sáng ----------
+  const selKey = selectedZones.join(",");
+  useEffect(() => {
+    const s = sceneRef.current;
+    if (!s) return;
+    const keys = selKey ? selKey.split(",") : [];
+    drawSelection(s.selFull, keys);
+    s.selTex.needsUpdate = true;
+    s.selActive = keys.length > 0;
+    if (!s.selActive) s.selection.material.opacity = 0;
+    s.dirty = true;
+  }, [selKey]);
 
   // ---------- Ô thắng nhấp nháy ----------
   useEffect(() => {
