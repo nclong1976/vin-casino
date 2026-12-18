@@ -134,9 +134,7 @@ export default function TigerBaccarat() {
   // Selected Chip (Trung tính, người dùng tự do chọn bất kỳ mệnh giá nào)
   // Không gợi ý mệnh giá mặc định - người chơi phải tự chọn mỗi lần
   const [selectedChipIndex, setSelectedChipIndex] = useState(null);
-  // Các ô cược đang được chọn (cho phép chọn nhiều ô cùng lúc, vd Player + Banker)
-  // Bước: chọn ô cược -> chọn mệnh giá -> Đặt Cược -> Xác Nhận
-  const [selectedZones, setSelectedZones] = useState([]);
+  // Bước: chọn mệnh giá -> chạm vào ô cược (đặt ngay) -> Xác Nhận
   // Chặn bấm ĐẶT CƯỢC liên tiếp trong lúc đang đợi xác nhận trừ tiền từ Postgres
   const [isPlacingBet, setIsPlacingBet] = useState(false);
 
@@ -341,27 +339,13 @@ export default function TigerBaccarat() {
     return computeChipAmount(CHIP_VALUES[selectedChipIndex]);
   };
 
-  // Bước 1: Chọn ô cược - cho phép chọn nhiều ô cùng lúc (vd Player + Banker),
-  // chưa trừ tiền, chỉ đánh dấu các ô đang chọn
-  const toggleZoneSelection = (zoneKey) => {
-    if (phase !== "betting") return;
-    initAudio();
-    setSelectedZones((prev) =>
-      prev.includes(zoneKey) ? prev.filter((z) => z !== zoneKey) : [...prev, zoneKey]
-    );
-  };
-
-  // Bước 3: ĐẶT CƯỢC - áp mệnh giá đã chọn vào TẤT CẢ các ô đang chọn cùng lúc
+  // Chạm vào ô cược = đặt ngay mệnh giá chip đang chọn vào ô đó. Chip vẫn
+  // giữ nguyên sau mỗi lần chạm để người chơi chạm tiếp nhiều ô / nhiều lần.
   //
   // CHỈ cập nhật bàn cược cục bộ (chưa chạm tới tiền thật) - tiền thật chỉ
   // bị trừ MỘT LẦN DUY NHẤT, nguyên tử, khi bấm "XÁC NHẬN" cuối cùng (xem
-  // executeGameRound() dưới, gọi RPC place_tiger_baccarat_bet). Trước đây
-  // MỖI lần bấm đặt cược đều gọi thẳng 1 RPC trừ tiền thật ngay, và
-  // resolve_tiger_baccarat_round() sau đó lại nhận số tiền cược trực tiếp từ
-  // client mà không hề đối chiếu với số tiền THẬT đã trừ - ai đó gọi thẳng
-  // RPC resolve qua devtools với số cược khống có thể tự thắng mà không mất
-  // 1 đồng cược thật nào.
-  const handlePlaceBet = () => {
+  // executeGameRound() dưới, gọi RPC place_tiger_baccarat_bet).
+  const handleZoneBet = (zoneKey) => {
     if (phase !== "betting" || isPlacingBet) return;
 
     if (user?.is_locked) {
@@ -369,41 +353,29 @@ export default function TigerBaccarat() {
       return;
     }
 
-    if (selectedZones.length === 0) {
-      toast.warning("Vui lòng chọn ít nhất 1 ô cược!");
-      return;
-    }
-    if (selectedChipIndex === null) {
-      toast.warning("Vui lòng chọn mệnh giá tiền cược!");
-      return;
-    }
-
     initAudio();
+
+    if (selectedChipIndex === null) {
+      toast.warning("Vui lòng chọn mệnh giá chip trước khi chạm vào ô cược!");
+      return;
+    }
 
     const amount = getCurrentChipAmount();
     if (amount <= 0) return;
 
-    const totalNeeded = amount * selectedZones.length;
-    if (totalNeeded > balance) {
-      toast.error("Số dư ví không đủ để đặt cược cho tất cả các ô đã chọn!");
+    if (amount > balance) {
+      toast.error("Số dư ví không đủ để đặt cược!");
       return;
     }
 
     playChipSound();
-    setBalance((prev) => Math.max(0, prev - totalNeeded));
-    pushFloatingDelta(totalNeeded);
+    setBalance((prev) => Math.max(0, prev - amount));
+    pushFloatingDelta(amount);
 
-    setBets((prev) => {
-      const updated = { ...prev };
-      selectedZones.forEach((zoneKey) => {
-        updated[zoneKey] = (updated[zoneKey] || 0) + amount;
-      });
-      return updated;
-    });
-
-    // Không gợi ý - reset để lượt cược tiếp theo phải chọn lại từ đầu
-    setSelectedZones([]);
-    setSelectedChipIndex(null);
+    setBets((prev) => ({
+      ...prev,
+      [zoneKey]: (prev[zoneKey] || 0) + amount,
+    }));
   };
 
   // Hủy cược ô cụ thể - chỉ chỉnh bàn cược + số dư hiển thị CỤC BỘ, chưa có
@@ -461,7 +433,6 @@ export default function TigerBaccarat() {
     // Hoàn trả toàn bộ số tiền cược đang đặt trên bàn về ví (CỤC BỘ)
     setBalance((prev) => prev + totalCurrentBets);
 
-    setSelectedZones([]);
     setSelectedChipIndex(null);
     setBets({
       player: 0,
@@ -869,12 +840,10 @@ export default function TigerBaccarat() {
               {/* TOP ROW */}
               {/* PLAYER PAIR */}
               <button
-                onClick={() => toggleZoneSelection("player_pair")}
+                onClick={() => handleZoneBet("player_pair")}
                 className={`relative flex flex-col items-center justify-center p-3 text-center transition-all cursor-pointer select-none ${
                   winningZones.includes("player_pair")
                     ? "bg-emerald-500/60 animate-pulse"
-                    : selectedZones.includes("player_pair")
-                    ? "bg-amber-400/20 ring-2 ring-amber-300 ring-inset"
                     : "hover:bg-white/10 active:bg-white/20"
                 }`}
               >
@@ -901,12 +870,10 @@ export default function TigerBaccarat() {
 
               {/* TIE (Hòa) */}
               <button
-                onClick={() => toggleZoneSelection("tie")}
+                onClick={() => handleZoneBet("tie")}
                 className={`relative flex flex-col items-center justify-center p-3 text-center transition-all cursor-pointer select-none ${
                   winningZones.includes("tie")
                     ? "bg-emerald-500/60 animate-pulse"
-                    : selectedZones.includes("tie")
-                    ? "bg-amber-400/20 ring-2 ring-amber-300 ring-inset"
                     : "hover:bg-white/10 active:bg-white/20"
                 }`}
               >
@@ -933,12 +900,10 @@ export default function TigerBaccarat() {
 
               {/* BANKER PAIR */}
               <button
-                onClick={() => toggleZoneSelection("banker_pair")}
+                onClick={() => handleZoneBet("banker_pair")}
                 className={`relative flex flex-col items-center justify-center p-3 text-center transition-all cursor-pointer select-none ${
                   winningZones.includes("banker_pair")
                     ? "bg-emerald-500/60 animate-pulse"
-                    : selectedZones.includes("banker_pair")
-                    ? "bg-amber-400/20 ring-2 ring-amber-300 ring-inset"
                     : "hover:bg-white/10 active:bg-white/20"
                 }`}
               >
@@ -966,12 +931,10 @@ export default function TigerBaccarat() {
               {/* BOTTOM ROW */}
               {/* PLAYER */}
               <button
-                onClick={() => toggleZoneSelection("player")}
+                onClick={() => handleZoneBet("player")}
                 className={`relative flex flex-col items-center justify-center py-4 px-2 text-center transition-all cursor-pointer select-none ${
                   winningZones.includes("player")
                     ? "bg-blue-600/60 animate-pulse"
-                    : selectedZones.includes("player")
-                    ? "bg-amber-400/20 ring-2 ring-amber-300 ring-inset"
                     : "hover:bg-blue-900/30 active:bg-blue-900/50"
                 }`}
               >
@@ -1000,12 +963,10 @@ export default function TigerBaccarat() {
 
               {/* TIGER (40:1) */}
               <button
-                onClick={() => toggleZoneSelection("tiger")}
+                onClick={() => handleZoneBet("tiger")}
                 className={`relative flex flex-col items-center justify-center py-4 px-2 text-center transition-all cursor-pointer select-none ${
                   winningZones.includes("tiger")
                     ? "bg-amber-500/60 animate-pulse"
-                    : selectedZones.includes("tiger")
-                    ? "bg-amber-400/20 ring-2 ring-amber-300 ring-inset"
                     : "hover:bg-amber-900/30 active:bg-amber-900/50"
                 }`}
               >
@@ -1032,12 +993,10 @@ export default function TigerBaccarat() {
 
               {/* BANKER */}
               <button
-                onClick={() => toggleZoneSelection("banker")}
+                onClick={() => handleZoneBet("banker")}
                 className={`relative flex flex-col items-center justify-center py-4 px-2 text-center transition-all cursor-pointer select-none ${
                   winningZones.includes("banker")
                     ? "bg-red-600/60 animate-pulse"
-                    : selectedZones.includes("banker")
-                    ? "bg-amber-400/20 ring-2 ring-amber-300 ring-inset"
                     : "hover:bg-red-900/30 active:bg-red-900/50"
                 }`}
               >
@@ -1070,11 +1029,9 @@ export default function TigerBaccarat() {
           <div className="w-full flex items-center justify-center gap-2 sm:gap-3 mb-4 px-2 overflow-x-auto no-scrollbar py-1">
             {CHIP_VALUES.map((chip, idx) => {
               const isSelected = selectedChipIndex === idx;
-              // Validate ngay khi chọn chip: nếu áp mệnh giá này vào tất cả
-              // ô đang chọn mà vượt số dư thì disable click luôn, không đợi
-              // tới lúc bấm ĐẶT CƯỢC mới báo lỗi.
+              // Mệnh giá vượt số dư thì disable luôn chip đó.
               const chipAmount = computeChipAmount(chip);
-              const insufficient = chipAmount * Math.max(1, selectedZones.length) > balance;
+              const insufficient = chipAmount > balance;
               return (
                 <button
                   key={chip.label}
@@ -1098,23 +1055,6 @@ export default function TigerBaccarat() {
               );
             })}
           </div>
-
-          {/* Bước 3: ĐẶT CƯỢC - áp mệnh giá vào tất cả các ô đã chọn */}
-          <button
-            onClick={handlePlaceBet}
-            disabled={phase !== "betting" || selectedZones.length === 0 || selectedChipIndex === null || isPlacingBet}
-            className="w-full mb-2 sm:mb-3 py-3 rounded-xl bg-gradient-to-b from-emerald-600 to-emerald-800 border border-emerald-400/60 shadow-lg active:scale-95 transition-transform disabled:opacity-40 cursor-pointer"
-          >
-            <span className="text-white font-bold text-xs sm:text-sm uppercase tracking-wider text-shadow-strong">
-              {isPlacingBet
-                ? "ĐANG TRỪ TIỀN..."
-                : selectedZones.length === 0
-                ? "CHỌN Ô CƯỢC"
-                : selectedChipIndex === null
-                ? "CHỌN MỆNH GIÁ"
-                : `ĐẶT CƯỢC (${selectedZones.length} Ô)`}
-            </span>
-          </button>
 
           {/* Action Buttons: Hủy cược, Nhân đôi x2, Xác nhận */}
           <div className="flex w-full gap-2 sm:gap-3">
