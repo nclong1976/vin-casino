@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, { useState, useEffect, useRef, useCallback, lazy, Suspense } from "react";
+const BaccaratTable3D = lazy(() => import("@/components/casino/BaccaratTable3D"));
 import { useNavigate, useLocation } from "react-router-dom";
 import { AnimatePresence, motion, animate } from "framer-motion";
 import { useAuth } from "@/lib/AuthContext";
@@ -12,6 +13,7 @@ import { placeTigerBaccaratBet, resolveTigerBaccaratRound, reconcileMyStaleCasin
 import { useCasinoMaintenance, BankingDowntimeScreen } from "@/hooks/useCasinoMaintenance";
 import MyBetsDrawer, { recordCasinoBet, resolveLatestCasinoBet, reconcileStalePendingBets } from "@/components/casino/MyBetsDrawer";
 import BetConfirmationModal from "@/components/casino/BetConfirmationModal";
+import { CHIP_VALUES, bandPath, arcPath, chipStackFor, ZONE_SPOTS } from "@/components/casino/baccaratLayout";
 import { X, ArrowLeft, Volume2, VolumeX, MessageCircle, History, HelpCircle, BarChart3, Timer } from "lucide-react";
 
 
@@ -38,21 +40,6 @@ const fmtShort = (n) => {
   if (n >= 1000) return (n / 1000).toFixed(n % 1000 === 0 ? 0 : 1) + "K";
   return n.toString();
 };
-
-// Bộ chip theo mẫu giao diện live-casino: 9 mệnh giá, chip "50%" ở giữa.
-// Không có chip mặc định - người chơi tự chọn (giữ nguyên nguyên tắc
-// "không gợi ý mệnh giá").
-const CHIP_VALUES = [
-  { label: "10K", value: 10000, color: "#9ca3af", text: "#111827" },
-  { label: "50K", value: 50000, color: "#dc2626", text: "#ffffff" },
-  { label: "100K", value: 100000, color: "#1d4ed8", text: "#ffffff" },
-  { label: "200K", value: 200000, color: "#15803d", text: "#ffffff" },
-  { label: "50%", value: 0.5, isPercent: true, color: "#f59e0b", text: "#ffffff" },
-  { label: "500K", value: 500000, color: "#b91c1c", text: "#ffffff" },
-  { label: "1M", value: 1000000, color: "#18181b", text: "#ffffff" },
-  { label: "2M", value: 2000000, color: "#7e22ce", text: "#ffffff" },
-  { label: "5M", value: 5000000, color: "#ca8a04", text: "#ffffff" },
-];
 
 const EMPTY_BETS = { player: 0, banker: 0, tie: 0, tiger: 0, player_pair: 0, banker_pair: 0 };
 
@@ -106,33 +93,6 @@ const PlayingCard = React.memo(function PlayingCard({ card, isFlipped, isWinner,
 // Mặt bàn in các ô cược theo vòng cung đồng tâm như bàn baccarat thật,
 // nhìn từ ghế người chơi (tâm vòng cung nằm phía dealer). Toạ độ trong
 // viewBox 400 x 200; cả mặt bàn được nghiêng phối cảnh bằng CSS.
-const ARC_CX = 200;
-const ARC_CY = -200;
-const arcY = (r, x) => ARC_CY + Math.sqrt(r * r - (x - ARC_CX) * (x - ARC_CX));
-const f = (n) => n.toFixed(1);
-// Dải vành khăn giữa 2 bán kính r1 < r2, giới hạn bởi x trong [xa, xb].
-function bandPath(r1, r2, xa, xb) {
-  return `M${xa},${f(arcY(r2, xa))} A${r2},${r2} 0 0 0 ${xb},${f(arcY(r2, xb))} L${xb},${f(arcY(r1, xb))} A${r1},${r1} 0 0 1 ${xa},${f(arcY(r1, xa))} Z`;
-}
-function arcPath(r, xa, xb) {
-  return `M${xa},${f(arcY(r, xa))} A${r},${r} 0 0 0 ${xb},${f(arcY(r, xb))}`;
-}
-
-// Tách số tiền thành chồng chip thật (mệnh giá lớn nằm dưới), tối đa 8 chip.
-const STACK_CHIPS = CHIP_VALUES.filter((c) => !c.isPercent).sort((a, b) => b.value - a.value);
-function chipStackFor(amount) {
-  const out = [];
-  let rest = amount;
-  for (const c of STACK_CHIPS) {
-    while (rest >= c.value && out.length < 8) {
-      out.push(c);
-      rest -= c.value;
-    }
-  }
-  if (out.length === 0) out.push(STACK_CHIPS[STACK_CHIPS.length - 1]);
-  return out;
-}
-
 function SvgChip({ chip, top }) {
   return (
     <g>
@@ -148,16 +108,6 @@ function SvgChip({ chip, top }) {
   );
 }
 
-// Vị trí đặt chồng chip + nhãn số tiền của từng ô.
-const ZONE_SPOTS = {
-  player: { x: 272, y: arcY(361, 272), tag: "right" },
-  banker: { x: 272, y: arcY(312, 272), tag: "right" },
-  tie: { x: 272, y: arcY(269, 272), tag: "right" },
-  tiger: { x: 270, y: 24, tag: "right" },
-  player_pair: { x: 41, y: 122, tag: "below" },
-  banker_pair: { x: 359, y: 122, tag: "below" },
-};
-
 function ChipStack({ zoneKey, amount, canClear, onClear }) {
   const spot = ZONE_SPOTS[zoneKey];
   const stack = chipStackFor(amount);
@@ -170,7 +120,7 @@ function ChipStack({ zoneKey, amount, canClear, onClear }) {
       <ellipse cx={spot.x + 1.5} cy={spot.y + 3} rx="13" ry="9" fill="rgba(0,0,0,0.45)" filter="url(#bc-soft)" />
       {stack.map((chip, i) => (
         <g key={`${zoneKey}-${i}-${chip.label}`} className="chip-drop">
-          <g transform={`translate(${spot.x},${f(spot.y - i * 2.6)})`}>
+          <g transform={`translate(${spot.x},${(spot.y - i * 2.6).toFixed(1)})`}>
             <SvgChip chip={chip} top={i === stack.length - 1} />
           </g>
         </g>
@@ -288,6 +238,7 @@ export default function TigerBaccarat() {
   const odds205 = !!gameSettings?.odds205;
   const [showMyBets, setShowMyBets] = useState(false);
   const [showRules, setShowRules] = useState(false);
+  const [use3D, setUse3D] = useState(true);
   const [soundOn, setSoundOn] = useState(true);
   const soundOnRef = useRef(true);
   useEffect(() => { soundOnRef.current = soundOn; }, [soundOn]);
@@ -1032,7 +983,24 @@ export default function TigerBaccarat() {
           <div className="relative z-10 -mt-6">
             {/* Viền gỗ/vàng mép bàn phía dealer */}
             <div className="h-2 rounded-t-[50%_14px] bg-gradient-to-b from-[#e3c06a] via-[#b8892c] to-[#7a5a1c] shadow-[0_-6px_16px_rgba(0,0,0,0.55)]" />
-            <div className="felt pt-3">
+            <div className={`relative pt-3 ${use3D ? "bg-[#0e5232]" : "felt"}`}>
+              {use3D && (
+                // Bàn 3D phủ toàn bộ mặt nỉ (cả vùng ô bài) -> không còn đường nối
+                <div className="absolute inset-0 z-0 bg-[linear-gradient(180deg,transparent_0%,transparent_70%,#24140a_77%,#1a0f07_100%)]">
+                  <Suspense fallback={null}>
+                    <BaccaratTable3D
+                      bets={bets}
+                      winningZones={winningZones}
+                      phase={phase}
+                      odds205={odds205}
+                      onZone={placeChipOnZone}
+                      onClear={handleClearSingleZone}
+                      onUnsupported={() => setUse3D(false)}
+                    />
+                  </Suspense>
+                </div>
+              )}
+              <div className="relative z-10 pointer-events-none">
               {/* Ô đặt bài in trên nỉ */}
               <div className="relative z-10 px-4 grid grid-cols-2 gap-3">
                 {[
@@ -1077,23 +1045,29 @@ export default function TigerBaccarat() {
                 )}
               </div>
 
-              {/* Mặt cược nghiêng phối cảnh theo góc nhìn người ngồi */}
-              <div className="relative z-10 px-1 pb-1 -mt-[11%]">
-                <div className="bet-plane">
-                  <FeltBetLayout
-                    bets={bets}
-                    winningZones={winningZones}
-                    phase={phase}
-                    odds205={odds205}
-                    onZone={placeChipOnZone}
-                    onClear={handleClearSingleZone}
-                  />
-                </div>
               </div>
+
+              {use3D ? (
+                // Chừa chỗ cho khu ô cược của bàn 3D (cùng tỉ lệ khung lõi camera)
+                <div className="w-full aspect-[390/250] -mt-2 pointer-events-none" />
+              ) : (
+                <div className="relative z-10 px-1 pb-1 -mt-[11%]">
+                  <div className="bet-plane">
+                    <FeltBetLayout
+                      bets={bets}
+                      winningZones={winningZones}
+                      phase={phase}
+                      odds205={odds205}
+                      onZone={placeChipOnZone}
+                      onClear={handleClearSingleZone}
+                    />
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Thanh tựa tay bọc da + khay chip */}
-            <div className="leather-rail relative rounded-t-[28px] -mt-3 pt-3 pb-3 px-2">
+            <div className={`leather-rail relative pt-3 pb-3 px-2 ${use3D ? "" : "rounded-t-[28px] -mt-3"}`}>
               <div className="absolute inset-x-6 top-1 h-px bg-[#e3c06a]/50" />
               <div className="chip-tray rounded-full px-2 py-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
                 {CHIP_VALUES.map((chip, idx) => {
