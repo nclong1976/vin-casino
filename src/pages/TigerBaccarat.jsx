@@ -62,7 +62,7 @@ function CasinoChip({ chip, size = 44, className = "" }) {
 const PlayingCard = React.memo(function PlayingCard({ card, isFlipped, isWinner, side }) {
   const color = card?.suit?.isRed ? "text-red-600" : "text-gray-900";
   return (
-    <div className={`card-container w-12 h-[4.3rem] sm:w-14 sm:h-20 ${isFlipped ? "flip" : ""} ${isWinner ? "winner" : ""}`}>
+    <div className={`card-container w-10 h-14 sm:w-12 sm:h-[4.3rem] ${isFlipped ? "flip" : ""} ${isWinner ? "winner" : ""}`}>
       <div className="card-flipper">
         {/* Mặt lưng lá bài */}
         <div className="card-front rounded-md bg-white p-[3px] shadow-[0_4px_10px_rgba(0,0,0,0.45)]">
@@ -239,6 +239,14 @@ export default function TigerBaccarat() {
   const [showMyBets, setShowMyBets] = useState(false);
   const [showRules, setShowRules] = useState(false);
   const [use3D, setUse3D] = useState(true);
+  // Chip trong khay co theo bề ngang màn hình để 9 chip luôn vừa 1 hàng
+  const calcChipSize = () => Math.max(28, Math.min(40, Math.floor((Math.min(window.innerWidth, 512) - 44) / 9) - 2));
+  const [chipSize, setChipSize] = useState(calcChipSize);
+  useEffect(() => {
+    const onResize = () => setChipSize(calcChipSize());
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
   const [soundOn, setSoundOn] = useState(true);
   const soundOnRef = useRef(true);
   useEffect(() => { soundOnRef.current = soundOn; }, [soundOn]);
@@ -820,10 +828,10 @@ export default function TigerBaccarat() {
     : { vi: "Đang chia bài", en: "Dealing" };
 
   const iconBtn =
-    "w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#1b2333]/85 border border-white/10 flex items-center justify-center text-white/90 backdrop-blur-md active:scale-95 transition-transform cursor-pointer";
+    "w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-[#1b2333]/85 border border-white/10 flex items-center justify-center text-white/90 backdrop-blur-md active:scale-95 transition-transform cursor-pointer";
 
   return (
-    <div className="bg-[#0b1120] text-white min-h-screen w-full overflow-x-hidden flex flex-col font-['Be_Vietnam_Pro',sans-serif]">
+    <div className="bg-[#0b1120] text-white h-[100dvh] w-full overflow-hidden flex flex-col font-['Be_Vietnam_Pro',sans-serif]">
       <style>{`
         .card-container { perspective: 1000px; }
         .card-flipper {
@@ -915,234 +923,227 @@ export default function TigerBaccarat() {
         }
       `}</style>
 
-      <main className="relative w-full max-w-lg mx-auto min-h-screen flex flex-col select-none bg-[#0b1120] shadow-2xl">
-        {/* ===== Khu vực Dealer + Bàn bài ===== */}
-        <section className="relative w-full">
-          {/* Cảnh dealer: khung giữ đúng tỉ lệ ảnh, header + đồng hồ đè lên trên */}
+      {/* Toàn bộ bàn chơi gói gọn trong đúng 1 màn hình (100dvh), không cuộn */}
+      <main className="relative w-full max-w-lg mx-auto h-[100dvh] flex flex-col overflow-hidden select-none bg-[#0b1120] shadow-2xl">
+        {/* ===== Bàn chơi liền khối: dealer (ảnh) + mặt bàn nỉ 3D ===== */}
+        <section className="relative flex-1 min-h-0 flex flex-col">
+          {/* Cảnh dealer - phần đáy ảnh hoà vào mặt nỉ bên dưới */}
           <div
-            className="relative w-full aspect-[756/570] bg-cover bg-top"
-            style={{ backgroundImage: `url("${bgImage}")` }}
+            className="relative w-full shrink-0 bg-cover"
+            style={{
+              height: "min(calc(min(100vw, 32rem) * 0.754), 40dvh)",
+              backgroundImage: `url("${bgImage}")`,
+              backgroundPosition: "center 72%",
+            }}
           >
-            <div className="absolute inset-0 bg-gradient-to-b from-black/60 via-transparent to-transparent pointer-events-none" />
-            <div className="absolute inset-0">
+            <div className="absolute inset-0 bg-gradient-to-b from-black/65 via-transparent to-transparent pointer-events-none" />
+            <div className="absolute inset-x-0 bottom-0 h-[38%] bg-gradient-to-b from-transparent via-[#1f5446]/55 to-[#1f5446] pointer-events-none" />
+
             {/* Header */}
-            <header className="relative z-10 flex items-start justify-between gap-2 px-3 pt-[calc(0.75rem+env(safe-area-inset-top))]">
-              <div className="flex items-start gap-2 min-w-0">
-                <button onClick={() => navigate(-1)} title="Quay lại" className="mt-0.5 p-1 text-white active:scale-95 cursor-pointer shrink-0">
-                  <ArrowLeft className="w-6 h-6" />
+            <header className="relative z-10 flex items-start justify-between gap-2 px-2.5 pt-[calc(0.5rem+env(safe-area-inset-top))]">
+              <div className="flex items-start gap-1.5 min-w-0">
+                <button onClick={() => navigate(-1)} title="Quay lại" className="p-1 text-white active:scale-95 cursor-pointer shrink-0">
+                  <ArrowLeft className="w-5 h-5" />
                 </button>
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <h1 className="text-lg sm:text-2xl font-black tracking-wide truncate drop-shadow">
+                  <div className="flex items-center gap-1.5">
+                    <h1 className="text-base sm:text-xl font-black tracking-wide truncate drop-shadow">
                       {isLongHo ? "BACCARAT LONG HỔ" : "BACCARAT"}
                     </h1>
-                    <span className="rounded-md bg-gradient-to-b from-[#f7d774] to-[#d4a017] px-1.5 py-0.5 text-[10px] sm:text-xs font-black text-[#3c2f00] shadow">
+                    <span className="rounded bg-gradient-to-b from-[#f7d774] to-[#d4a017] px-1 py-px text-[9px] sm:text-[10px] font-black text-[#3c2f00] shadow">
                       LIVE
                     </span>
                   </div>
-                  <div className="text-[11px] sm:text-sm text-white/85 leading-snug drop-shadow">
+                  <div className="text-[10px] sm:text-xs text-white/85 leading-tight drop-shadow">
                     <div>Min {fmtShort(minBet)} - Max {fmtShort(maxBet)}</div>
-                    <div>Dealer: Linh</div>
-                    <div>Round ID: #{roundId}</div>
+                    <div>Dealer: Linh · #{roundId}</div>
                   </div>
                 </div>
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-1 shrink-0">
                 <button className={iconBtn} title={soundOn ? "Tắt âm thanh" : "Bật âm thanh"} onClick={() => setSoundOn((v) => !v)}>
-                  {soundOn ? <Volume2 className="w-[18px] h-[18px]" /> : <VolumeX className="w-[18px] h-[18px]" />}
-                </button>
-                <button className={iconBtn} title="Hỗ trợ trực tuyến" onClick={() => navigate("/support")}>
-                  <MessageCircle className="w-[18px] h-[18px]" />
+                  {soundOn ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
                 </button>
                 <button className={iconBtn} title="Lịch sử cược" onClick={() => setShowMyBets(true)}>
-                  <History className="w-[18px] h-[18px]" />
+                  <History className="w-4 h-4" />
                 </button>
                 <button className={iconBtn} title="Luật chơi" onClick={() => setShowRules(true)}>
-                  <HelpCircle className="w-[18px] h-[18px]" />
+                  <HelpCircle className="w-4 h-4" />
                 </button>
               </div>
             </header>
 
             {/* Thời gian cược */}
-            <div className="relative z-10 px-3 mt-3">
-              <div className="inline-flex items-center gap-2.5 rounded-full border border-[#d4af37]/80 bg-black/70 backdrop-blur-md pl-2.5 pr-5 py-1.5 shadow-[0_0_14px_rgba(212,175,55,0.3)]">
-                <Timer className={`w-7 h-7 ${timerSeconds <= 10 ? "text-red-400 animate-pulse" : "text-[#f2ca50]"}`} />
+            <div className="relative z-10 px-2.5 mt-1.5">
+              <div className="inline-flex items-center gap-2 rounded-full border border-[#d4af37]/80 bg-black/70 backdrop-blur-md pl-2 pr-3.5 py-1 shadow-[0_0_14px_rgba(212,175,55,0.3)]">
+                <Timer className={`w-5 h-5 ${timerSeconds <= 10 ? "text-red-400 animate-pulse" : "text-[#f2ca50]"}`} />
                 <div className="leading-tight">
-                  <div className="text-sm font-bold text-white">{phaseLabel.vi}</div>
-                  <div className="text-xs text-[#f2ca50]">
+                  <div className="text-[11px] font-bold text-white">{phaseLabel.vi}</div>
+                  <div className="text-[10px] text-[#f2ca50]">
                     {phaseLabel.en}: <span className={`font-black tabular-nums ${timerSeconds <= 10 ? "text-red-400" : ""}`}>{timerLabel}</span>
                   </div>
                 </div>
               </div>
             </div>
-            </div>
           </div>
 
-          {/* ===== Mặt bàn nỉ liền khối: ô bài + ô cược + thanh tựa da ===== */}
-          <div className="relative z-10 -mt-6">
-            {/* Viền gỗ/vàng mép bàn phía dealer */}
-            <div className="h-2 rounded-t-[50%_14px] bg-gradient-to-b from-[#e3c06a] via-[#b8892c] to-[#7a5a1c] shadow-[0_-6px_16px_rgba(0,0,0,0.55)]" />
-            <div className={`relative pt-3 ${use3D ? "bg-[#0e5232]" : "felt"}`}>
-              {use3D && (
-                // Bàn 3D phủ toàn bộ mặt nỉ (cả vùng ô bài) -> không còn đường nối
-                <div className="absolute inset-0 z-0 bg-[linear-gradient(180deg,transparent_0%,transparent_70%,#24140a_77%,#1a0f07_100%)]">
-                  <Suspense fallback={null}>
-                    <BaccaratTable3D
-                      bets={bets}
-                      winningZones={winningZones}
-                      phase={phase}
-                      odds205={odds205}
-                      onZone={placeChipOnZone}
-                      onClear={handleClearSingleZone}
-                      onUnsupported={() => setUse3D(false)}
-                    />
-                  </Suspense>
+          {/* Mặt bàn nỉ: tiếp nối mặt bàn của dealer trong ảnh */}
+          <div className={`relative flex-1 min-h-0 ${use3D ? "bg-[#1f5446]" : "felt"}`}>
+            {use3D ? (
+              <div className="absolute inset-0 z-0 bg-[linear-gradient(180deg,#1f5446_0%,#1f5446_60%,#24140a_80%,#1a0f07_100%)]">
+                <Suspense fallback={null}>
+                  <BaccaratTable3D
+                    bets={bets}
+                    winningZones={winningZones}
+                    phase={phase}
+                    odds205={odds205}
+                    onZone={placeChipOnZone}
+                    onClear={handleClearSingleZone}
+                    onUnsupported={() => setUse3D(false)}
+                  />
+                </Suspense>
+              </div>
+            ) : (
+              <div className="absolute inset-x-0 bottom-0 z-0 px-1 pb-1">
+                <div className="bet-plane">
+                  <FeltBetLayout
+                    bets={bets}
+                    winningZones={winningZones}
+                    phase={phase}
+                    odds205={odds205}
+                    onZone={placeChipOnZone}
+                    onClear={handleClearSingleZone}
+                  />
                 </div>
-              )}
-              <div className="relative z-10 pointer-events-none">
-              {/* Ô đặt bài in trên nỉ */}
-              <div className="relative z-10 px-4 grid grid-cols-2 gap-3">
-                {[
-                  { side: "player", label: "PLAYER", color: "text-[#8ec5ff]", cards: playerCards, flipped: flippedCards.player, show: showPScore, score: getHandScore(flippedPlayer), badge: "bg-[#1d4ed8] border-[#93c5fd]" },
-                  { side: "banker", label: "BANKER", color: "text-[#ff8a8a]", cards: bankerCards, flipped: flippedCards.banker, show: showBScore, score: getHandScore(flippedBanker), badge: "bg-[#b91c1c] border-[#fca5a5]" },
-                ].map((h) => (
-                  <div key={h.side} className="relative rounded-xl border-2 border-dashed felt-print-line px-2 pt-5 pb-2 flex flex-col items-center">
-                    <span className={`absolute -top-2.5 left-1/2 -translate-x-1/2 px-2 felt-label font-black tracking-[0.25em] text-xs sm:text-sm ${h.color}`}>
-                      {h.label}
-                    </span>
-                    <div className="flex gap-1 min-h-[4.3rem] sm:min-h-20">
-                      {(h.cards.length > 0 ? h.cards : [null, null]).map((card, idx) => (
-                        <PlayingCard
-                          key={idx}
-                          card={card}
-                          side={h.side}
-                          isFlipped={h.flipped.includes(idx)}
-                          isWinner={phase === "revealed" && winningZones.includes(h.side)}
-                        />
-                      ))}
-                    </div>
+              </div>
+            )}
+
+            {/* Hoà mép ảnh dealer vào mặt nỉ 3D */}
+            <div className="absolute inset-x-0 top-0 h-24 z-10 bg-gradient-to-b from-[#1f5446] via-[#1f5446]/60 to-transparent pointer-events-none" />
+
+            {/* Bài chia ngay trên mép bàn trước mặt dealer (vắt qua ảnh) */}
+            <div className="absolute inset-x-0 top-0 z-20 -translate-y-[58%] px-5 grid grid-cols-2 gap-6 pointer-events-none">
+              {[
+                { side: "player", label: "PLAYER", color: "text-[#9fd0ff] border-[#60a5fa]/60", cards: playerCards, flipped: flippedCards.player, show: showPScore, score: getHandScore(flippedPlayer), badge: "bg-[#1d4ed8] border-[#93c5fd]" },
+                { side: "banker", label: "BANKER", color: "text-[#ffa3a3] border-[#f87171]/60", cards: bankerCards, flipped: flippedCards.banker, show: showBScore, score: getHandScore(flippedBanker), badge: "bg-[#b91c1c] border-[#fca5a5]" },
+              ].map((h) => (
+                <div key={h.side} className="flex flex-col items-center gap-1">
+                  <div className="flex items-end gap-1">
+                    {(h.cards.length > 0 ? h.cards : [null, null]).map((card, idx) => (
+                      <PlayingCard
+                        key={idx}
+                        card={card}
+                        side={h.side}
+                        isFlipped={h.flipped.includes(idx)}
+                        isWinner={phase === "revealed" && winningZones.includes(h.side)}
+                      />
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className={`rounded-full bg-black/45 border px-2 py-px text-[10px] font-black tracking-[0.2em] ${h.color}`}>{h.label}</span>
                     <span
-                      className={`absolute -bottom-3 right-2 min-w-[30px] h-7 px-1.5 rounded-md flex items-center justify-center text-base font-black border shadow-lg transition-opacity ${h.badge} ${h.show ? "opacity-100" : "opacity-0"}`}
+                      className={`min-w-[22px] h-[22px] px-1 rounded-md flex items-center justify-center text-sm font-black border shadow-lg transition-opacity ${h.badge} ${h.show ? "opacity-100" : "opacity-0"}`}
                     >
                       {h.score}
                     </span>
                   </div>
-                ))}
-              </div>
-
-              <div className="relative z-10 h-6 flex items-center justify-center">
-                {phase === "revealed" && (
-                  <span className="text-xs font-black text-[#f2ca50] drop-shadow">
-                    {pScore > bScore ? "PLAYER THẮNG" : bScore > pScore ? "BANKER THẮNG" : "HÒA"} • {pScore} - {bScore}
-                  </span>
-                )}
-                {phase === "waiting_timer" && (
-                  <span className="text-[11px] font-bold text-amber-200">Đã khóa cược! Bài sẽ lật khi đồng hồ về 00:00</span>
-                )}
-                {phase === "betting" && selectedChipIndex === null && (
-                  <span className="text-[11px] font-semibold text-[#e9dcb4]/80">Chọn chip trong khay rồi chạm lên ô cược</span>
-                )}
-              </div>
-
-              </div>
-
-              {use3D ? (
-                // Chừa chỗ cho khu ô cược của bàn 3D (cùng tỉ lệ khung lõi camera)
-                <div className="w-full aspect-[390/250] -mt-2 pointer-events-none" />
-              ) : (
-                <div className="relative z-10 px-1 pb-1 -mt-[11%]">
-                  <div className="bet-plane">
-                    <FeltBetLayout
-                      bets={bets}
-                      winningZones={winningZones}
-                      phase={phase}
-                      odds205={odds205}
-                      onZone={placeChipOnZone}
-                      onClear={handleClearSingleZone}
-                    />
-                  </div>
                 </div>
-              )}
+              ))}
             </div>
 
-            {/* Thanh tựa tay bọc da + khay chip */}
-            <div className={`leather-rail relative pt-3 pb-3 px-2 ${use3D ? "" : "rounded-t-[28px] -mt-3"}`}>
-              <div className="absolute inset-x-6 top-1 h-px bg-[#e3c06a]/50" />
-              <div className="chip-tray rounded-full px-2 py-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                {CHIP_VALUES.map((chip, idx) => {
-                  const isSelected = selectedChipIndex === idx;
-                  const insufficient = computeChipAmount(chip) > balance;
-                  return (
-                    <button
-                      key={chip.label}
-                      disabled={insufficient || isPlacingBet}
-                      onClick={() => {
-                        initAudio();
-                        setSelectedChipIndex(isSelected ? null : idx);
-                      }}
-                      className={`shrink-0 rounded-full transition-all duration-200 ${
-                        insufficient
-                          ? "opacity-30 grayscale cursor-not-allowed"
-                          : isSelected
-                          ? "-translate-y-2 scale-110 shadow-[0_0_16px_4px_rgba(242,202,80,0.75)] cursor-pointer"
-                          : "hover:-translate-y-1 cursor-pointer"
-                      }`}
-                    >
-                      <CasinoChip chip={chip} size={40} />
-                    </button>
-                  );
-                })}
-              </div>
+            {/* Trạng thái ván */}
+            <div className="absolute inset-x-0 top-[42px] z-20 flex justify-center pointer-events-none">
+              {phase === "revealed" && (
+                <span className="rounded-full bg-black/55 px-3 py-0.5 text-xs font-black text-[#f2ca50]">
+                  {pScore > bScore ? "PLAYER THẮNG" : bScore > pScore ? "BANKER THẮNG" : "HÒA"} • {pScore} - {bScore}
+                </span>
+              )}
+              {phase === "waiting_timer" && (
+                <span className="rounded-full bg-black/55 px-3 py-0.5 text-[11px] font-bold text-amber-200">Đã khóa cược! Bài lật khi đồng hồ về 00:00</span>
+              )}
+              {phase === "betting" && selectedChipIndex === null && (
+                <span className="text-[11px] font-semibold text-[#e9dcb4]/85 drop-shadow">Chọn chip rồi chạm lên ô cược</span>
+              )}
             </div>
           </div>
         </section>
 
+        {/* ===== Khay chip bọc da ===== */}
+        <div className="leather-rail relative shrink-0 pt-2 pb-1.5 px-2">
+          <div className="absolute inset-x-6 top-0.5 h-px bg-[#e3c06a]/50" />
+          <div className="chip-tray rounded-full px-1.5 py-1 flex items-center justify-between gap-1 overflow-x-auto no-scrollbar">
+            {CHIP_VALUES.map((chip, idx) => {
+              const isSelected = selectedChipIndex === idx;
+              const insufficient = computeChipAmount(chip) > balance;
+              return (
+                <button
+                  key={chip.label}
+                  disabled={insufficient || isPlacingBet}
+                  onClick={() => {
+                    initAudio();
+                    setSelectedChipIndex(isSelected ? null : idx);
+                  }}
+                  className={`shrink-0 rounded-full transition-all duration-200 ${
+                    insufficient
+                      ? "opacity-30 grayscale cursor-not-allowed"
+                      : isSelected
+                      ? "-translate-y-1.5 scale-110 shadow-[0_0_14px_4px_rgba(242,202,80,0.75)] cursor-pointer"
+                      : "hover:-translate-y-1 cursor-pointer"
+                  }`}
+                >
+                  <CasinoChip chip={chip} size={chipSize} />
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         {/* ===== Nút thao tác ===== */}
-        <section className="relative flex-1 bg-gradient-to-b from-[#1a0f07] to-[#0b1120] px-3 pt-3 pb-3">
-          <div className="grid grid-cols-4 gap-2">
+        <div className="shrink-0 bg-[#1a0f07] px-2.5 pt-1.5 pb-1.5">
+          <div className="grid grid-cols-4 gap-1.5">
             <button
               onClick={handleCancelBets}
               disabled={phase !== "betting" || totalPlacedBet === 0}
-              className="rounded-xl bg-[#1b2333] border border-white/10 py-2.5 leading-tight active:scale-95 transition-transform disabled:opacity-40 cursor-pointer"
+              className="rounded-lg bg-[#1b2333] border border-white/10 py-1.5 leading-tight active:scale-95 transition-transform disabled:opacity-40 cursor-pointer"
             >
-              <div className="text-sm sm:text-base font-black whitespace-nowrap">HỦY</div>
-              <div className="text-[10px] text-white/60 tracking-wider">CLEAR</div>
+              <div className="text-[13px] font-black whitespace-nowrap">HỦY</div>
+              <div className="text-[9px] text-white/60 tracking-wider">CLEAR</div>
             </button>
             <button
               onClick={handleRebet}
               disabled={phase !== "betting" || isPlacingBet}
-              className="rounded-xl bg-[#1b2333] border border-white/10 py-2.5 leading-tight active:scale-95 transition-transform disabled:opacity-40 cursor-pointer"
+              className="rounded-lg bg-[#1b2333] border border-white/10 py-1.5 leading-tight active:scale-95 transition-transform disabled:opacity-40 cursor-pointer"
             >
-              <div className="text-sm sm:text-base font-black whitespace-nowrap">LẶP LẠI</div>
-              <div className="text-[10px] text-white/60 tracking-wider">REBET</div>
+              <div className="text-[13px] font-black whitespace-nowrap">LẶP LẠI</div>
+              <div className="text-[9px] text-white/60 tracking-wider">REBET</div>
             </button>
             <button
               onClick={handleDoubleAllBets}
               disabled={phase !== "betting" || totalPlacedBet === 0}
-              className="rounded-xl bg-[#1b2333] border border-white/10 py-2.5 leading-tight active:scale-95 transition-transform disabled:opacity-40 cursor-pointer"
+              className="rounded-lg bg-[#1b2333] border border-white/10 py-1.5 leading-tight active:scale-95 transition-transform disabled:opacity-40 cursor-pointer"
             >
-              <div className="text-sm sm:text-base font-black whitespace-nowrap">X2</div>
-              <div className="text-[10px] text-white/60 tracking-wider">DOUBLE</div>
+              <div className="text-[13px] font-black whitespace-nowrap">X2</div>
+              <div className="text-[9px] text-white/60 tracking-wider">DOUBLE</div>
             </button>
             <button
               onClick={handleConfirmBets}
               disabled={phase !== "betting" || isPlacingBet}
-              className="rounded-xl bg-gradient-to-b from-[#f7d774] via-[#f2ca50] to-[#c99a1e] text-[#2b2100] py-2.5 leading-tight shadow-[0_0_16px_rgba(242,202,80,0.45)] active:scale-95 transition-transform disabled:opacity-50 cursor-pointer"
+              className="rounded-lg bg-gradient-to-b from-[#f7d774] via-[#f2ca50] to-[#c99a1e] text-[#2b2100] py-1.5 leading-tight shadow-[0_0_14px_rgba(242,202,80,0.45)] active:scale-95 transition-transform disabled:opacity-50 cursor-pointer"
             >
-              <div className="text-sm sm:text-base font-black whitespace-nowrap">
+              <div className="text-[13px] font-black whitespace-nowrap">
                 {isPlacingBet ? "ĐANG GỬI" : phase === "waiting_timer" ? "ĐÃ KHÓA" : phase === "betting" ? "XÁC NHẬN" : "CHIA BÀI"}
               </div>
-              <div className="text-[10px] font-bold tracking-wider opacity-80">CONFIRM</div>
+              <div className="text-[9px] font-bold tracking-wider opacity-80">CONFIRM</div>
             </button>
           </div>
-        </section>
+        </div>
 
         {/* ===== Thanh số dư ===== */}
-        <footer className="sticky bottom-0 z-20 bg-[#121a2b] border-t border-white/10 px-4 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] flex items-center gap-3">
+        <footer className="shrink-0 z-20 bg-[#121a2b] border-t border-white/10 px-3 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] flex items-center gap-2.5">
           <div className="relative min-w-0">
-            <div className="text-[11px] text-white/60">Số dư:</div>
-            <div className="text-lg sm:text-xl font-black tabular-nums truncate">{fmt(displayBalance)} ₫</div>
+            <div className="text-[10px] text-white/60 leading-tight">Số dư:</div>
+            <div className="text-base font-black tabular-nums truncate leading-tight">{fmt(displayBalance)} ₫</div>
             {/* Floating Indicator: "-500K" bay lên và mờ dần khi đặt cược */}
             <AnimatePresence>
               {floatingDeltas.map((d) => (
@@ -1160,14 +1161,14 @@ export default function TigerBaccarat() {
           </div>
           <div className="w-px self-stretch bg-white/15" />
           <div className="min-w-0 flex-1">
-            <div className="text-[11px] text-white/60">Tổng cược / Total Bet:</div>
-            <div className="text-lg sm:text-xl font-black tabular-nums truncate">{fmt(totalPlacedBet)} ₫</div>
+            <div className="text-[10px] text-white/60 leading-tight whitespace-nowrap truncate">Tổng cược / Total Bet:</div>
+            <div className="text-base font-black tabular-nums truncate leading-tight">{fmt(totalPlacedBet)} ₫</div>
           </div>
           <button className={iconBtn} title="Hỗ trợ trực tuyến" onClick={() => navigate("/support")}>
-            <MessageCircle className="w-5 h-5" />
+            <MessageCircle className="w-4 h-4" />
           </button>
           <button className={iconBtn} title="Sổ lệnh cược" onClick={() => setShowMyBets(true)}>
-            <BarChart3 className="w-5 h-5" />
+            <BarChart3 className="w-4 h-4" />
           </button>
         </footer>
       </main>

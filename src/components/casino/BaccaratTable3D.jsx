@@ -148,7 +148,7 @@ function feltTileTexture() {
   const c = document.createElement("canvas");
   c.width = c.height = 256;
   const ctx = c.getContext("2d");
-  ctx.fillStyle = "#11603a";
+  ctx.fillStyle = "#1c5244";
   ctx.fillRect(0, 0, 256, 256);
   const rnd = seededRandom(11);
   for (let i = 0; i < 9000; i++) {
@@ -264,8 +264,8 @@ function webglAvailable() {
 // Tỉ lệ khung "lõi" (khu ô cược) mà camera được căn theo. Nếu khung vẽ cao
 // hơn (phủ cả vùng ô bài phía trên), phần dư được mở rộng lên trên bằng
 // view offset - góc nhìn khu cược giữ nguyên.
-const CORE_ASPECT = 390 / 290;
-const CORE_FOV = 40;
+const CORE_ASPECT = 390 / 262;
+const CORE_FOV = 35;
 
 export default function BaccaratTable3D({ bets, winningZones, phase, odds205, onZone, onClear, onUnsupported }) {
   const wrapRef = useRef(null);
@@ -305,7 +305,7 @@ export default function BaccaratTable3D({ bets, winningZones, phase, odds205, on
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 50);
     camera.position.set(0, 2.4, 3.15);
-    camera.lookAt(0, -0.1, 0.0);
+    camera.lookAt(0, -0.1, -0.62);
 
     // Ánh sáng: đèn trần ấm + đèn phụ
     scene.add(new THREE.HemisphereLight(0xfff4e0, 0x1a120a, 0.6));
@@ -332,12 +332,14 @@ export default function BaccaratTable3D({ bets, winningZones, phase, odds205, on
     scene.add(spot2, spot2.target);
 
     // ---- Mặt bàn hình chữ D: mép phía người chơi cong theo vòng cung ----
-    const FAR_Y = -900;
+    // Phía dealer mở rộng ra xa + loe 2 bên để không bao giờ lộ mép bàn
+    // trong khung nhìn (mặt nỉ nối liền với bàn trong ảnh dealer).
+    const FAR_Y = -3000;
     const shape = new THREE.Shape();
     const xL = ARC_CX - EDGE_R;
     const xR = ARC_CX + EDGE_R;
-    shape.moveTo(wx(xL), -wz(FAR_Y));
-    shape.lineTo(wx(xR), -wz(FAR_Y));
+    shape.moveTo(wx(-3200), -wz(FAR_Y));
+    shape.lineTo(wx(3600), -wz(FAR_Y));
     shape.lineTo(wx(xR), -wz(ARC_CY));
     const segs = 128;
     for (let i = 1; i < segs; i++) {
@@ -497,7 +499,9 @@ export default function BaccaratTable3D({ bets, winningZones, phase, odds205, on
       const h = wrap.clientHeight;
       if (!w || !h) return;
       renderer.setSize(w, h, false);
-      const coreH = w / CORE_ASPECT;
+      // Khung lõi luôn vừa trọn trong vùng vẽ: vùng thấp-rộng -> co theo
+      // chiều cao (bàn rộng nên 2 bên vẫn đầy nỉ); vùng cao -> mở rộng lên trên.
+      const coreH = Math.min(h, w / CORE_ASPECT);
       const extra = Math.max(0, h - coreH);
       const fh = coreH + 2 * extra;
       camera.fov = (2 * Math.atan(Math.tan((CORE_FOV * Math.PI) / 360) * (fh / coreH)) * 180) / Math.PI;
