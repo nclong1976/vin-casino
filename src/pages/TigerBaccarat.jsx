@@ -5,14 +5,14 @@ import { useAuth } from "@/lib/AuthContext";
 import { base44 } from "@/api/base44Client";
 import { getFreshUserBalance } from "@/lib/balanceSync";
 import { toast } from "sonner";
-import GameCountdownTimer, { getSyncedTimerSeconds, scheduleSecondAlignedTicker } from "@/components/GameCountdownTimer";
+import { GAME_CYCLE_SECONDS, getSyncedTimerSeconds, scheduleSecondAlignedTicker } from "@/components/GameCountdownTimer";
 import WinAnimationOverlay from "@/components/casino/WinAnimationOverlay";
 import { incrementGameStats } from "@/lib/casinoConfig";
 import { placeTigerBaccaratBet, resolveTigerBaccaratRound, reconcileMyStaleCasinoRound } from "@/lib/supabaseDb";
 import { useCasinoMaintenance, BankingDowntimeScreen } from "@/hooks/useCasinoMaintenance";
 import MyBetsDrawer, { recordCasinoBet, resolveLatestCasinoBet, reconcileStalePendingBets } from "@/components/casino/MyBetsDrawer";
 import BetConfirmationModal from "@/components/casino/BetConfirmationModal";
-import { Receipt, XCircle, Sparkles, ArrowLeft } from "lucide-react";
+import { X, ArrowLeft, Volume2, VolumeX, MessageCircle, History, HelpCircle, BarChart3, Timer } from "lucide-react";
 
 
 // Chia bài/tính điểm THẬT giờ chạy trên server (RPC resolve_tiger_baccarat_
@@ -39,50 +39,69 @@ const fmtShort = (n) => {
   return n.toString();
 };
 
-// Neutral Preset Chip Values (Không ưu tiên gợi ý - Đồng đều, sang trọng)
+// Bộ chip theo mẫu giao diện live-casino: 9 mệnh giá, chip "50%" ở giữa.
+// Không có chip mặc định - người chơi tự chọn (giữ nguyên nguyên tắc
+// "không gợi ý mệnh giá").
 const CHIP_VALUES = [
-  { label: "500K", value: 500000, bgClass: "bg-amber-700 border-amber-400/70 text-white font-bold" },
-  { label: "2M", value: 2000000, bgClass: "bg-purple-800 border-purple-400/70 text-white font-bold" },
-  { label: "5M", value: 5000000, bgClass: "bg-rose-900 border-rose-400/70 text-white font-bold" },
-  { label: "50%", value: 0.5, isPercent: true, bgClass: "bg-yellow-600 border-yellow-300/80 text-black font-extrabold" },
+  { label: "10K", value: 10000, color: "#9ca3af", text: "#111827" },
+  { label: "50K", value: 50000, color: "#dc2626", text: "#ffffff" },
+  { label: "100K", value: 100000, color: "#1d4ed8", text: "#ffffff" },
+  { label: "200K", value: 200000, color: "#15803d", text: "#ffffff" },
+  { label: "50%", value: 0.5, isPercent: true, color: "#f59e0b", text: "#ffffff" },
+  { label: "500K", value: 500000, color: "#b91c1c", text: "#ffffff" },
+  { label: "1M", value: 1000000, color: "#18181b", text: "#ffffff" },
+  { label: "2M", value: 2000000, color: "#7e22ce", text: "#ffffff" },
+  { label: "5M", value: 5000000, color: "#ca8a04", text: "#ffffff" },
 ];
+
+const EMPTY_BETS = { player: 0, banker: 0, tie: 0, tiger: 0, player_pair: 0, banker_pair: 0 };
+
+// Chip tròn kiểu sòng bài thật: viền sọc trắng + lõi màu + viền đứt nét.
+function CasinoChip({ chip, size = 44, className = "" }) {
+  return (
+    <span
+      className={`bc-chip ${className}`}
+      style={{ "--c": chip.color, width: size, height: size, color: chip.text }}
+    >
+      <span style={{ fontSize: Math.max(8, Math.round(size * (chip.label.length > 3 ? 0.2 : 0.24))) }}>{chip.label}</span>
+    </span>
+  );
+}
+
+// Chọn màu chip để hiển thị số tiền đã đặt trên ô cược (chip lớn nhất
+// không vượt quá số tiền).
+function chipForAmount(amount) {
+  const fixed = CHIP_VALUES.filter((c) => !c.isPercent);
+  let pick = fixed[0];
+  for (const c of fixed) if (amount >= c.value) pick = c;
+  return pick;
+}
 
 // Lá bài tách thành component riêng + React.memo: khi 1 lá lật (đổi
 // isFlipped), chỉ đúng lá đó re-render, các lá còn lại bail-out qua so
 // sánh shallow props - tránh re-render toàn bàn chơi mỗi 300ms trong lúc
 // chia bài tuần tự.
-const PlayingCard = React.memo(function PlayingCard({
-  card,
-  isFlipped,
-  isWinner,
-  backGradientClass,
-  backBorderClass,
-  suitSymbol,
-  suitTextClass,
-}) {
+const PlayingCard = React.memo(function PlayingCard({ card, isFlipped, isWinner, side }) {
+  const color = card?.suit?.isRed ? "text-red-600" : "text-gray-900";
   return (
-    <div
-      className={`card-container w-14 h-20 sm:w-16 sm:h-24 ${isFlipped ? "flip" : ""} ${isWinner ? "winner" : ""}`}
-    >
+    <div className={`card-container w-12 h-[4.3rem] sm:w-14 sm:h-20 ${isFlipped ? "flip" : ""} ${isWinner ? "winner" : ""}`}>
       <div className="card-flipper">
-        {/* Front face (Card Back) */}
-        <div className="card-front bg-white rounded-lg shadow-md border border-gray-300 flex items-center justify-center p-1">
-          <div className={`w-full h-full rounded bg-gradient-to-br ${backGradientClass} border ${backBorderClass} flex items-center justify-center`}>
-            <span className={`text-lg sm:text-xl ${suitTextClass}`}>{suitSymbol}</span>
-          </div>
+        {/* Mặt lưng lá bài */}
+        <div className="card-front rounded-md bg-white p-[3px] shadow-[0_4px_10px_rgba(0,0,0,0.45)]">
+          <div className={`w-full h-full rounded-[4px] ${side === "player" ? "card-back-blue" : "card-back-red"}`} />
         </div>
-        {/* Back face (Card Front) */}
-        <div className="card-back bg-white rounded-lg shadow-md border border-gray-300 flex flex-col justify-between p-1.5">
+        {/* Mặt ngửa lá bài */}
+        <div className="card-back rounded-md bg-white shadow-[0_4px_10px_rgba(0,0,0,0.45)] border border-gray-200 flex flex-col justify-between p-1">
           {card ? (
             <>
-              <div className={`text-xs sm:text-sm font-black leading-none ${card.suit.isRed ? "text-red-600" : "text-black"}`}>
-                {card.rank}{card.suit.symbol}
+              <div className={`text-[11px] sm:text-sm font-black leading-none ${color}`}>
+                {card.rank}
+                <div className="text-[10px] sm:text-xs">{card.suit.symbol}</div>
               </div>
-              <div className={`text-xl sm:text-2xl self-center ${card.suit.isRed ? "text-red-600" : "text-black"}`}>
-                {card.suit.symbol}
-              </div>
-              <div className={`text-xs sm:text-sm font-black leading-none rotate-180 ${card.suit.isRed ? "text-red-600" : "text-black"}`}>
-                {card.rank}{card.suit.symbol}
+              <div className={`text-2xl sm:text-3xl self-center leading-none ${color}`}>{card.suit.symbol}</div>
+              <div className={`text-[11px] sm:text-sm font-black leading-none self-end rotate-180 ${color}`}>
+                {card.rank}
+                <div className="text-[10px] sm:text-xs">{card.suit.symbol}</div>
               </div>
             </>
           ) : null}
@@ -105,6 +124,14 @@ export default function TigerBaccarat() {
   const { isMaintenance, maintenanceMessage, gameSettings } = useCasinoMaintenance(gameSlug);
   const odds205 = !!gameSettings?.odds205;
   const [showMyBets, setShowMyBets] = useState(false);
+  const [showRules, setShowRules] = useState(false);
+  const [soundOn, setSoundOn] = useState(true);
+  const soundOnRef = useRef(true);
+  useEffect(() => { soundOnRef.current = soundOn; }, [soundOn]);
+  // Bàn cược của vòng gần nhất đã khóa thành công - dùng cho nút LẶP LẠI.
+  const lastBetsRef = useRef(null);
+  const minBet = Number(gameSettings?.minBet) || 10000;
+  const maxBet = Number(gameSettings?.maxBet) || 500000000;
 
   // Dealer image: Casino Dealer Background
   const bgImage = "https://lh3.googleusercontent.com/aida-public/AB6AXuAbPyMkkA-oNWH3VWIBa7To7lvUJhBRUmuTxTNIUrZuAdmwGFfkY8wmtzmkx2eQu3qiGbfVgO2Crltli1C7lj6AxmP_9LCYekOJtNIldYWvsNwWpp42r66O2UHcsnKDGkcruchbW8C9nG89pfx1NR0hxK_6vIZY6wA64ZzzhJZmdyv4fMSQjsS_JxqE-8q26tQJL_FrIfZKWpq6l-0R8ij_Wc67nmd0GWwu_o4PrPzmYqjoQZlxu91mZw";
@@ -134,9 +161,6 @@ export default function TigerBaccarat() {
   // Selected Chip (Trung tính, người dùng tự do chọn bất kỳ mệnh giá nào)
   // Không gợi ý mệnh giá mặc định - người chơi phải tự chọn mỗi lần
   const [selectedChipIndex, setSelectedChipIndex] = useState(null);
-  // Các ô cược đang được chọn (cho phép chọn nhiều ô cùng lúc, vd Player + Banker)
-  // Bước: chọn ô cược -> chọn mệnh giá -> Đặt Cược -> Xác Nhận
-  const [selectedZones, setSelectedZones] = useState([]);
   // Chặn bấm ĐẶT CƯỢC liên tiếp trong lúc đang đợi xác nhận trừ tiền từ Postgres
   const [isPlacingBet, setIsPlacingBet] = useState(false);
 
@@ -309,7 +333,7 @@ export default function TigerBaccarat() {
   };
 
   const playChipSound = () => {
-    if (!audioCtxRef.current) return;
+    if (!audioCtxRef.current || !soundOnRef.current) return;
     try {
       const ctx = audioCtxRef.current;
       const osc = ctx.createOscillator();
@@ -341,17 +365,7 @@ export default function TigerBaccarat() {
     return computeChipAmount(CHIP_VALUES[selectedChipIndex]);
   };
 
-  // Bước 1: Chọn ô cược - cho phép chọn nhiều ô cùng lúc (vd Player + Banker),
-  // chưa trừ tiền, chỉ đánh dấu các ô đang chọn
-  const toggleZoneSelection = (zoneKey) => {
-    if (phase !== "betting") return;
-    initAudio();
-    setSelectedZones((prev) =>
-      prev.includes(zoneKey) ? prev.filter((z) => z !== zoneKey) : [...prev, zoneKey]
-    );
-  };
-
-  // Bước 3: ĐẶT CƯỢC - áp mệnh giá đã chọn vào TẤT CẢ các ô đang chọn cùng lúc
+  // Đặt cược: chọn chip -> chạm vào ô cược để đặt chip đó lên ô
   //
   // CHỈ cập nhật bàn cược cục bộ (chưa chạm tới tiền thật) - tiền thật chỉ
   // bị trừ MỘT LẦN DUY NHẤT, nguyên tử, khi bấm "XÁC NHẬN" cuối cùng (xem
@@ -361,20 +375,15 @@ export default function TigerBaccarat() {
   // client mà không hề đối chiếu với số tiền THẬT đã trừ - ai đó gọi thẳng
   // RPC resolve qua devtools với số cược khống có thể tự thắng mà không mất
   // 1 đồng cược thật nào.
-  const handlePlaceBet = () => {
+  const placeChipOnZone = (zoneKey) => {
     if (phase !== "betting" || isPlacingBet) return;
 
     if (user?.is_locked) {
       toast.error("Tài khoản của bạn đang bị tạm khóa. Vui lòng liên hệ CSKH để được hỗ trợ.");
       return;
     }
-
-    if (selectedZones.length === 0) {
-      toast.warning("Vui lòng chọn ít nhất 1 ô cược!");
-      return;
-    }
     if (selectedChipIndex === null) {
-      toast.warning("Vui lòng chọn mệnh giá tiền cược!");
+      toast.warning("Vui lòng chọn mệnh giá chip trước khi đặt cược!");
       return;
     }
 
@@ -382,28 +391,40 @@ export default function TigerBaccarat() {
 
     const amount = getCurrentChipAmount();
     if (amount <= 0) return;
-
-    const totalNeeded = amount * selectedZones.length;
-    if (totalNeeded > balance) {
-      toast.error("Số dư ví không đủ để đặt cược cho tất cả các ô đã chọn!");
+    if (amount > balance) {
+      toast.error("Số dư ví không đủ để đặt chip này!");
       return;
     }
 
     playChipSound();
-    setBalance((prev) => Math.max(0, prev - totalNeeded));
-    pushFloatingDelta(totalNeeded);
+    setBalance((prev) => Math.max(0, prev - amount));
+    pushFloatingDelta(amount);
+    setBets((prev) => ({ ...prev, [zoneKey]: (prev[zoneKey] || 0) + amount }));
+  };
 
+  // LẶP LẠI: đặt lại đúng bàn cược của vòng gần nhất (CỤC BỘ, giống đặt
+  // chip thường - tiền thật chỉ trừ khi XÁC NHẬN).
+  const handleRebet = () => {
+    if (phase !== "betting" || isPlacingBet) return;
+    const last = lastBetsRef.current;
+    const lastTotal = last ? Object.values(last).reduce((a, b) => a + b, 0) : 0;
+    if (!last || lastTotal <= 0) {
+      toast.warning("Chưa có ván cược trước để lặp lại!");
+      return;
+    }
+    if (lastTotal > balance) {
+      toast.error("Số dư ví không đủ để lặp lại cược ván trước!");
+      return;
+    }
+    initAudio();
+    playChipSound();
+    setBalance((prev) => Math.max(0, prev - lastTotal));
+    pushFloatingDelta(lastTotal);
     setBets((prev) => {
       const updated = { ...prev };
-      selectedZones.forEach((zoneKey) => {
-        updated[zoneKey] = (updated[zoneKey] || 0) + amount;
-      });
+      for (const [k, v] of Object.entries(last)) updated[k] = (updated[k] || 0) + v;
       return updated;
     });
-
-    // Không gợi ý - reset để lượt cược tiếp theo phải chọn lại từ đầu
-    setSelectedZones([]);
-    setSelectedChipIndex(null);
   };
 
   // Hủy cược ô cụ thể - chỉ chỉnh bàn cược + số dư hiển thị CỤC BỘ, chưa có
@@ -461,16 +482,7 @@ export default function TigerBaccarat() {
     // Hoàn trả toàn bộ số tiền cược đang đặt trên bàn về ví (CỤC BỘ)
     setBalance((prev) => prev + totalCurrentBets);
 
-    setSelectedZones([]);
-    setSelectedChipIndex(null);
-    setBets({
-      player: 0,
-      banker: 0,
-      tie: 0,
-      tiger: 0,
-      player_pair: 0,
-      banker_pair: 0,
-    });
+    setBets({ ...EMPTY_BETS });
     toast.info(`Đã hủy toàn bộ cược và hoàn lại ${fmt(totalCurrentBets)} VNĐ về ví!`);
   };
 
@@ -515,6 +527,7 @@ export default function TigerBaccarat() {
       return;
     }
     pendingRoundIdRef.current = roundId;
+    lastBetsRef.current = { ...bets };
 
     if (user?.id) {
       base44.entities.WalletTransaction.create({
@@ -675,487 +688,402 @@ export default function TigerBaccarat() {
   };
 
   const totalPlacedBet = Object.values(bets).reduce((a, b) => a + b, 0);
-  const activeBetZonesCount = Object.values(bets).filter((amt) => amt > 0).length;
   const pScore = getHandScore(playerCards);
   const bScore = getHandScore(bankerCards);
 
+  const flippedPlayer = playerCards.filter((_, i) => flippedCards.player.includes(i));
+  const flippedBanker = bankerCards.filter((_, i) => flippedCards.banker.includes(i));
+  const showPScore = flippedPlayer.length > 0;
+  const showBScore = flippedBanker.length > 0;
+  const roundId = Math.floor(Date.now() / 1000 / GAME_CYCLE_SECONDS) % 1000000;
+  const timerLabel = timerSeconds >= 60
+    ? `${Math.floor(timerSeconds / 60)}:${String(timerSeconds % 60).padStart(2, "0")}`
+    : `${timerSeconds}s`;
+  const phaseLabel = phase === "betting"
+    ? { vi: "Thời gian cược", en: "Betting Time" }
+    : phase === "waiting_timer"
+    ? { vi: "Đã khóa cược", en: "Dealing in" }
+    : { vi: "Đang chia bài", en: "Dealing" };
+
+  const ZONE_TONES = {
+    blue: {
+      base: "bg-gradient-to-b from-[#173a6b]/90 to-[#0d2347]/90 border-[#3b82f6]/70",
+      glow: "shadow-[0_0_18px_rgba(59,130,246,0.55)] border-[#60a5fa]",
+      title: "text-[#7cb7ff]",
+    },
+    red: {
+      base: "bg-gradient-to-b from-[#6b1820]/90 to-[#45101a]/90 border-[#ef4444]/70",
+      glow: "shadow-[0_0_18px_rgba(239,68,68,0.55)] border-[#f87171]",
+      title: "text-[#ff7b7b]",
+    },
+    green: {
+      base: "bg-gradient-to-b from-[#14532d]/90 to-[#0b3a1f]/90 border-[#22c55e]/70",
+      glow: "shadow-[0_0_18px_rgba(34,197,94,0.55)] border-[#4ade80]",
+      title: "text-[#6ee7a0]",
+    },
+    gold: {
+      base: "bg-gradient-to-b from-[#1e293b]/90 to-[#0f172a]/90 border-[#d4af37]/50",
+      glow: "shadow-[0_0_18px_rgba(212,175,55,0.55)] border-[#f2ca50]",
+      title: "text-[#f2ca50]",
+    },
+  };
+
+  const renderZone = (zoneKey, { tone, title, subtitle, odds, big = false, className = "" }) => {
+    const t = ZONE_TONES[tone];
+    const amount = bets[zoneKey] || 0;
+    const isWin = winningZones.includes(zoneKey);
+    const chip = amount > 0 ? chipForAmount(amount) : null;
+    return (
+      <button
+        type="button"
+        onClick={() => placeChipOnZone(zoneKey)}
+        className={`relative rounded-xl border-2 backdrop-blur-sm flex flex-col items-center justify-center text-center transition-all select-none cursor-pointer active:scale-[0.98] ${t.base} ${
+          isWin ? `${t.glow} animate-pulse` : amount > 0 ? t.glow : ""
+        } ${big ? "py-3 min-h-[110px] sm:min-h-[130px]" : "py-2 min-h-[64px]"} ${className}`}
+      >
+        <span className={`font-black leading-tight uppercase tracking-wide ${t.title} ${big ? "text-xl sm:text-2xl" : "text-xs sm:text-base whitespace-nowrap"}`}>
+          {title}
+        </span>
+        {subtitle && (
+          <span className={`font-bold leading-tight uppercase ${t.title} ${big ? "text-base sm:text-lg" : "text-[9px] sm:text-xs whitespace-nowrap"}`}>
+            {subtitle}
+          </span>
+        )}
+        <span className={`text-white/85 font-semibold ${big ? "text-sm mt-0.5" : "text-[11px]"}`}>{odds}</span>
+
+        {amount > 0 && (
+          <div className={`flex items-center gap-1 ${big ? "mt-2" : "mt-1"}`}>
+            <CasinoChip chip={chip} size={big ? 30 : 22} />
+            <span className="ml-0.5 rounded-full bg-black/60 border border-white/20 px-1.5 py-0.5 text-[10px] font-black text-[#f2ca50] tabular-nums">
+              {fmtShort(amount)}
+            </span>
+          </div>
+        )}
+
+        {amount > 0 && phase === "betting" && (
+          <span
+            role="button"
+            aria-label="Hủy cược ô này"
+            onClick={(e) => handleClearSingleZone(zoneKey, e)}
+            className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/60 border border-white/20 flex items-center justify-center text-white/80 hover:text-white"
+          >
+            <X className="w-3 h-3" />
+          </span>
+        )}
+      </button>
+    );
+  };
+
+  const iconBtn =
+    "w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#1b2333]/85 border border-white/10 flex items-center justify-center text-white/90 backdrop-blur-md active:scale-95 transition-transform cursor-pointer";
+
   return (
-    <div className="bg-black text-white min-h-screen w-full overflow-x-hidden flex flex-col font-['Be_Vietnam_Pro',sans-serif]">
-      {/* CSS Styles injection for exact perspective grid & card flips */}
+    <div className="bg-[#0b1120] text-white min-h-screen w-full overflow-x-hidden flex flex-col font-['Be_Vietnam_Pro',sans-serif]">
       <style>{`
-        .perspective-grid {
-          transform: perspective(700px) rotateX(36deg);
-          transform-origin: bottom;
-        }
-        .text-shadow-strong {
-          text-shadow: 1px 1px 3px rgba(0,0,0,0.9);
-        }
-        .card-container {
-          perspective: 1000px;
-        }
+        .card-container { perspective: 1000px; }
         .card-flipper {
-          position: relative;
-          width: 100%;
-          height: 100%;
+          position: relative; width: 100%; height: 100%;
           transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
           transform-style: preserve-3d;
         }
-        .card-container.flip .card-flipper {
-          transform: rotateY(180deg);
-        }
+        .card-container.flip .card-flipper { transform: rotateY(180deg); }
         .card-front, .card-back {
-          position: absolute;
-          width: 100%;
-          height: 100%;
-          backface-visibility: hidden;
-          -webkit-backface-visibility: hidden;
+          position: absolute; width: 100%; height: 100%;
+          backface-visibility: hidden; -webkit-backface-visibility: hidden;
         }
-        .card-back {
-          transform: rotateY(180deg);
-        }
+        .card-back { transform: rotateY(180deg); }
         /* Highlight kết quả: đặt scale/glow lên .card-container (không phải
-           .card-flipper) để không xung đột với transform: rotateY(180deg)
-           đang dùng để lật bài. */
+           .card-flipper) để không xung đột với rotateY(180deg) khi lật bài. */
         .card-container.winner {
           transform: scale(1.08);
-          filter: drop-shadow(0 0 10px rgba(212,175,55,0.85));
+          filter: drop-shadow(0 0 10px rgba(242,202,80,0.9));
           transition: transform 0.35s ease-out, filter 0.35s ease-out;
+        }
+        .card-back-red {
+          background-color: #e8828f;
+          background-image: repeating-linear-gradient(45deg, rgba(255,255,255,0.35) 0 2px, transparent 2px 6px),
+            repeating-linear-gradient(-45deg, rgba(255,255,255,0.35) 0 2px, transparent 2px 6px);
+          border: 1px solid #c2414f;
+        }
+        .card-back-blue {
+          background-color: #6b93d6;
+          background-image: repeating-linear-gradient(45deg, rgba(255,255,255,0.35) 0 2px, transparent 2px 6px),
+            repeating-linear-gradient(-45deg, rgba(255,255,255,0.35) 0 2px, transparent 2px 6px);
+          border: 1px solid #2f5fb3;
+        }
+        .bc-chip {
+          position: relative; border-radius: 9999px; flex-shrink: 0;
+          display: inline-flex; align-items: center; justify-content: center;
+          background: repeating-conic-gradient(from 0deg, #ffffff 0deg 12deg, var(--c) 12deg 45deg);
+          box-shadow: inset 0 0 0 2px rgba(0,0,0,0.25), 0 3px 6px rgba(0,0,0,0.55);
+        }
+        .bc-chip > span {
+          width: 70%; height: 70%; border-radius: 9999px;
+          background: radial-gradient(circle at 35% 30%, rgba(255,255,255,0.25), transparent 60%), var(--c);
+          border: 2px dashed rgba(255,255,255,0.75);
+          display: flex; align-items: center; justify-content: center;
+          font-weight: 900; letter-spacing: -0.02em; line-height: 1;
+          text-shadow: 0 1px 2px rgba(0,0,0,0.5);
+        }
+        .felt-table {
+          background: radial-gradient(120% 90% at 50% 0%, #1f7a4d 0%, #135c39 45%, #0c3f28 100%);
+        }
+        .felt-inner {
+          background: radial-gradient(120% 100% at 50% 0%, #19355f 0%, #10264a 60%, #0b1b36 100%);
         }
       `}</style>
 
-      {/* BEGIN: Fullscreen Game Container */}
-      <main
-        className="relative w-full min-h-screen bg-cover bg-center overflow-hidden flex flex-col justify-between select-none"
-        style={{
-          backgroundImage: `url("${bgImage}")`,
-          backgroundSize: "cover",
-          backgroundPosition: "center top",
-        }}
-      >
-        {/* Dark overlay */}
-        <div className="absolute inset-0 bg-black/40 pointer-events-none" />
+      <main className="relative w-full max-w-lg mx-auto min-h-screen flex flex-col select-none bg-[#0b1120] shadow-2xl">
+        {/* ===== Khu vực Dealer + Bàn bài ===== */}
+        <section
+          className="relative w-full bg-cover bg-center"
+          style={{ backgroundImage: `url("${bgImage}")`, backgroundPosition: "center top" }}
+        >
+          <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-black/10 to-transparent pointer-events-none" />
 
-        {/* BEGIN: Header Section */}
-        <header className="relative z-10 w-full max-w-5xl mx-auto flex justify-between items-center px-4 pt-[calc(0.75rem+env(safe-area-inset-top))] sm:pt-[calc(1rem+env(safe-area-inset-top))] pb-3 sm:pb-4">
-          {/* Player Info */}
-          <div className="flex items-center gap-3">
-            <button
-              onClick={() => navigate(-1)}
-              title="Quay lại"
-              className="w-9 h-9 rounded-full bg-black/70 border border-[#d4af37]/60 text-amber-300 flex items-center justify-center backdrop-blur-md active:scale-95 transition-transform cursor-pointer shadow-lg shrink-0"
-            >
-              <ArrowLeft className="w-4 h-4" />
-            </button>
-            <div className="flex flex-col relative">
-              <span className="text-[11px] font-bold tracking-wider text-white/80">VIP CASINO</span>
-              {/* tabular-nums: giữ độ rộng chữ số cố định khi Odometer chạy,
-                  tránh giật layout mỗi frame animate */}
-              <span className="text-[#d4af37] font-extrabold text-base sm:text-xl leading-tight drop-shadow-md tabular-nums">
-                {fmt(displayBalance)} VNĐ
-              </span>
-
-              {/* Floating Indicator: "-500K" bay lên và mờ dần khi đặt cược */}
-              <AnimatePresence>
-                {floatingDeltas.map((d) => (
-                  <motion.span
-                    key={d.id}
-                    initial={{ opacity: 1, y: 0 }}
-                    animate={{ opacity: 0, y: -28 }}
-                    transition={{ duration: 0.5, ease: "easeOut" }}
-                    className="absolute left-0 top-full mt-0.5 text-red-500 font-bold text-xs pointer-events-none will-change-transform"
-                  >
-                    - {fmt(d.amount)}
-                  </motion.span>
-                ))}
-              </AnimatePresence>
-            </div>
-          </div>
-
-          {/* Actions */}
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setShowMyBets(true)}
-              title="Sổ Lệnh Giao Dịch Cược"
-              className="px-3.5 h-10 rounded-full bg-black/70 border border-[#d4af37]/60 text-amber-300 font-bold text-xs sm:text-sm flex items-center gap-1.5 backdrop-blur-md active:scale-95 transition-transform cursor-pointer shadow-lg"
-            >
-              <Receipt className="w-4 h-4 text-amber-400" />
-              <span>Sổ Lệnh</span>
-            </button>
-          </div>
-        </header>
-
-        {/* Synchronized Countdown Timer */}
-        <div className="relative z-10 w-full max-w-5xl mx-auto px-4">
-          <GameCountdownTimer
-            phase={phase}
-            manualFastForward={triggerDealAndReveal}
-            gameTitle={gameTitle}
-          />
-        </div>
-        {/* END: Header Section */}
-
-        {/* Center Table Area (Cards + Dealer View) */}
-        <div className="relative z-10 w-full flex-grow flex flex-col justify-center items-center py-2">
-          {/* Cards Display Row */}
-          <div className="flex flex-col gap-2 mb-2 relative z-10">
-            <div className="flex justify-center items-center gap-6 sm:gap-14 bg-black/50 backdrop-blur-md px-6 py-3 rounded-2xl border border-white/10 shadow-2xl">
-              {/* PLAYER CARDS */}
-              <div className="flex flex-col items-center gap-1">
-                <span className="text-xs font-bold text-blue-400 uppercase tracking-wider">
-                  PLAYER {phase === "revealed" && playerCards.length > 0 ? `(${pScore} nút)` : ""}
-                </span>
-                <div className="flex -space-x-6 sm:-space-x-8">
-                  {(playerCards.length > 0 ? playerCards : [null, null, null]).map((card, idx) => (
-                    <PlayingCard
-                      key={idx}
-                      card={card}
-                      isFlipped={flippedCards.player.includes(idx)}
-                      isWinner={phase === "revealed" && winningZones.includes("player")}
-                      backGradientClass="from-amber-600 via-amber-700 to-amber-900"
-                      backBorderClass="border-yellow-400"
-                      suitSymbol="♦"
-                      suitTextClass="text-[#f2ca50]"
-                    />
-                  ))}
+          {/* Header */}
+          <header className="relative z-10 flex items-start justify-between gap-2 px-3 pt-[calc(0.75rem+env(safe-area-inset-top))]">
+            <div className="flex items-start gap-2 min-w-0">
+              <button onClick={() => navigate(-1)} title="Quay lại" className="mt-0.5 p-1 text-white active:scale-95 cursor-pointer shrink-0">
+                <ArrowLeft className="w-6 h-6" />
+              </button>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <h1 className="text-lg sm:text-2xl font-black tracking-wide truncate drop-shadow">
+                    {isLongHo ? "BACCARAT LONG HỔ" : "BACCARAT"}
+                  </h1>
+                  <span className="rounded-md bg-gradient-to-b from-[#f7d774] to-[#d4a017] px-1.5 py-0.5 text-[10px] sm:text-xs font-black text-[#3c2f00] shadow">
+                    LIVE
+                  </span>
+                </div>
+                <div className="text-[11px] sm:text-sm text-white/85 leading-snug drop-shadow">
+                  <div>Min {fmtShort(minBet)} - Max {fmtShort(maxBet)}</div>
+                  <div>Dealer: Linh</div>
+                  <div>Round ID: #{roundId}</div>
                 </div>
               </div>
+            </div>
 
-              {/* VS BADGE */}
-              <div className="flex flex-col items-center">
-                <span className="text-xs font-black text-amber-400 px-2 py-0.5 rounded bg-black/60 border border-amber-400/40">VS</span>
-              </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button className={iconBtn} title={soundOn ? "Tắt âm thanh" : "Bật âm thanh"} onClick={() => setSoundOn((v) => !v)}>
+                {soundOn ? <Volume2 className="w-[18px] h-[18px]" /> : <VolumeX className="w-[18px] h-[18px]" />}
+              </button>
+              <button className={iconBtn} title="Hỗ trợ trực tuyến" onClick={() => navigate("/support")}>
+                <MessageCircle className="w-[18px] h-[18px]" />
+              </button>
+              <button className={iconBtn} title="Lịch sử cược" onClick={() => setShowMyBets(true)}>
+                <History className="w-[18px] h-[18px]" />
+              </button>
+              <button className={iconBtn} title="Luật chơi" onClick={() => setShowRules(true)}>
+                <HelpCircle className="w-[18px] h-[18px]" />
+              </button>
+            </div>
+          </header>
 
-              {/* BANKER CARDS */}
-              <div className="flex flex-col items-center gap-1">
-                <span className="text-xs font-bold text-red-400 uppercase tracking-wider">
-                  BANKER {phase === "revealed" && bankerCards.length > 0 ? `(${bScore} nút)` : ""}
-                </span>
-                <div className="flex -space-x-6 sm:-space-x-8">
-                  {(bankerCards.length > 0 ? bankerCards : [null, null, null]).map((card, idx) => (
-                    <PlayingCard
-                      key={idx}
-                      card={card}
-                      isFlipped={flippedCards.banker.includes(idx)}
-                      isWinner={phase === "revealed" && winningZones.includes("banker")}
-                      backGradientClass="from-red-700 via-red-800 to-red-950"
-                      backBorderClass="border-red-400"
-                      suitSymbol="♠"
-                      suitTextClass="text-white"
-                    />
-                  ))}
+          {/* Thời gian cược */}
+          <div className="relative z-10 px-3 mt-3">
+            <div className="inline-flex items-center gap-2.5 rounded-full border border-[#d4af37]/80 bg-black/70 backdrop-blur-md pl-2.5 pr-5 py-1.5 shadow-[0_0_14px_rgba(212,175,55,0.3)]">
+              <Timer className={`w-7 h-7 ${timerSeconds <= 10 ? "text-red-400 animate-pulse" : "text-[#f2ca50]"}`} />
+              <div className="leading-tight">
+                <div className="text-sm font-bold text-white">{phaseLabel.vi}</div>
+                <div className="text-xs text-[#f2ca50]">
+                  {phaseLabel.en}: <span className={`font-black tabular-nums ${timerSeconds <= 10 ? "text-red-400" : ""}`}>{timerLabel}</span>
                 </div>
               </div>
             </div>
           </div>
-        </div>
 
-        {/* BEGIN: Betting Area Bottom (Full Width & Multi-Zone Responsive Grid) */}
-        <div className="relative z-10 w-full max-w-4xl mx-auto flex flex-col items-center pb-5 px-3">
-          {/* Multi-Bet Status & Quick Stats Bar */}
-          <div className="w-full flex items-center justify-between text-xs mb-2 px-2 bg-black/60 backdrop-blur-md rounded-xl py-1.5 border border-white/10">
-            <div className="flex items-center gap-2">
-              <span className="text-gray-300">Đã cược:</span>
-              <strong className="text-amber-300 font-bold">{activeBetZonesCount} ô</strong>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="text-gray-300">Tổng cược:</span>
-              <strong className="text-yellow-400 font-mono font-black text-sm">{fmt(totalPlacedBet)} VNĐ</strong>
-            </div>
-          </div>
+          {/* Khoảng trống để lộ dealer */}
+          <div className="h-[22vh] min-h-[120px] max-h-[220px]" />
 
-          {/* Betting Grid (3D Perspective Table - Cho phép cược nhiều ô cùng lúc) */}
-          <div className="w-full perspective-grid mb-3">
-            <div className="grid grid-cols-3 grid-rows-2 border-2 border-emerald-500/60 bg-emerald-950/70 backdrop-blur-sm rounded-xl overflow-hidden divide-x-2 divide-y-2 divide-emerald-500/40 shadow-[0_10px_30px_rgba(0,0,0,0.8)]">
-              {/* TOP ROW */}
-              {/* PLAYER PAIR */}
-              <button
-                onClick={() => toggleZoneSelection("player_pair")}
-                className={`relative flex flex-col items-center justify-center p-3 text-center transition-all cursor-pointer select-none ${
-                  winningZones.includes("player_pair")
-                    ? "bg-emerald-500/60 animate-pulse"
-                    : selectedZones.includes("player_pair")
-                    ? "bg-amber-400/20 ring-2 ring-amber-300 ring-inset"
-                    : "hover:bg-white/10 active:bg-white/20"
-                }`}
-              >
-                <span className="text-blue-300 font-extrabold text-xs sm:text-sm uppercase tracking-wider text-shadow-strong">
-                  Player Pair
-                </span>
-                <span className="text-white/90 text-[11px] font-mono">11:1</span>
-                {bets.player_pair > 0 && (
-                  <div className="absolute top-1.5 right-1.5 flex items-center gap-1">
-                    <span className="bg-[#f2ca50] text-[#3c2f00] font-mono text-[10px] font-black px-1.5 py-0.5 rounded-full shadow">
-                      {fmtShort(bets.player_pair)}
-                    </span>
-                    {phase === "betting" && (
-                      <span
-                        onClick={(e) => handleClearSingleZone("player_pair", e)}
-                        className="text-red-300 hover:text-red-100 p-0.5"
-                      >
-                        <XCircle className="w-3.5 h-3.5" />
-                      </span>
-                    )}
+          {/* Bàn bài nỉ xanh */}
+          <div className="relative z-10 felt-table rounded-t-[50%_40px] sm:rounded-t-[50%_56px] border-t-4 border-[#c9a13b] pt-4 shadow-[0_-10px_30px_rgba(0,0,0,0.6)]">
+            <div className="felt-inner mx-2 rounded-t-[50%_36px] border-t-2 border-[#c9a13b]/70 pt-3 pb-4 px-3">
+              <div className="grid grid-cols-[1fr_auto_1fr] items-start">
+                {/* PLAYER */}
+                <div className="flex flex-col items-center gap-2">
+                  <span className="text-[#5aa2ff] font-black tracking-[0.2em] text-sm sm:text-base drop-shadow">PLAYER</span>
+                  <div className="flex gap-1">
+                    {(playerCards.length > 0 ? playerCards : [null, null]).map((card, idx) => (
+                      <PlayingCard
+                        key={idx}
+                        card={card}
+                        side="player"
+                        isFlipped={flippedCards.player.includes(idx)}
+                        isWinner={phase === "revealed" && winningZones.includes("player")}
+                      />
+                    ))}
                   </div>
-                )}
-              </button>
+                  <span className={`min-w-[34px] h-8 px-2 rounded-md flex items-center justify-center text-lg font-black border ${showPScore ? "bg-[#1d4ed8] border-[#60a5fa] text-white" : "bg-[#1d4ed8]/30 border-[#60a5fa]/30 text-white/40"}`}>
+                    {showPScore ? getHandScore(flippedPlayer) : "-"}
+                  </span>
+                </div>
 
-              {/* TIE (Hòa) */}
-              <button
-                onClick={() => toggleZoneSelection("tie")}
-                className={`relative flex flex-col items-center justify-center p-3 text-center transition-all cursor-pointer select-none ${
-                  winningZones.includes("tie")
-                    ? "bg-emerald-500/60 animate-pulse"
-                    : selectedZones.includes("tie")
-                    ? "bg-amber-400/20 ring-2 ring-amber-300 ring-inset"
-                    : "hover:bg-white/10 active:bg-white/20"
-                }`}
-              >
-                <span className="text-green-300 font-extrabold text-xs sm:text-sm uppercase tracking-wider text-shadow-strong">
-                  Tie (Hòa)
-                </span>
-                <span className="text-white/90 text-[11px] font-mono">8:1</span>
-                {bets.tie > 0 && (
-                  <div className="absolute top-1.5 right-1.5 flex items-center gap-1">
-                    <span className="bg-[#f2ca50] text-[#3c2f00] font-mono text-[10px] font-black px-1.5 py-0.5 rounded-full shadow">
-                      {fmtShort(bets.tie)}
-                    </span>
-                    {phase === "betting" && (
-                      <span
-                        onClick={(e) => handleClearSingleZone("tie", e)}
-                        className="text-red-300 hover:text-red-100 p-0.5"
-                      >
-                        <XCircle className="w-3.5 h-3.5" />
-                      </span>
-                    )}
-                  </div>
-                )}
-              </button>
+                <div className="self-stretch w-px bg-white/25 mx-3 my-6" />
 
-              {/* BANKER PAIR */}
-              <button
-                onClick={() => toggleZoneSelection("banker_pair")}
-                className={`relative flex flex-col items-center justify-center p-3 text-center transition-all cursor-pointer select-none ${
-                  winningZones.includes("banker_pair")
-                    ? "bg-emerald-500/60 animate-pulse"
-                    : selectedZones.includes("banker_pair")
-                    ? "bg-amber-400/20 ring-2 ring-amber-300 ring-inset"
-                    : "hover:bg-white/10 active:bg-white/20"
-                }`}
-              >
-                <span className="text-red-300 font-extrabold text-xs sm:text-sm uppercase tracking-wider text-shadow-strong">
-                  Banker Pair
-                </span>
-                <span className="text-white/90 text-[11px] font-mono">11:1</span>
-                {bets.banker_pair > 0 && (
-                  <div className="absolute top-1.5 right-1.5 flex items-center gap-1">
-                    <span className="bg-[#f2ca50] text-[#3c2f00] font-mono text-[10px] font-black px-1.5 py-0.5 rounded-full shadow">
-                      {fmtShort(bets.banker_pair)}
-                    </span>
-                    {phase === "betting" && (
-                      <span
-                        onClick={(e) => handleClearSingleZone("banker_pair", e)}
-                        className="text-red-300 hover:text-red-100 p-0.5"
-                      >
-                        <XCircle className="w-3.5 h-3.5" />
-                      </span>
-                    )}
+                {/* BANKER */}
+                <div className="flex flex-col items-center gap-2">
+                  <span className="text-[#ff5a5a] font-black tracking-[0.2em] text-sm sm:text-base drop-shadow">BANKER</span>
+                  <div className="flex gap-1">
+                    {(bankerCards.length > 0 ? bankerCards : [null, null]).map((card, idx) => (
+                      <PlayingCard
+                        key={idx}
+                        card={card}
+                        side="banker"
+                        isFlipped={flippedCards.banker.includes(idx)}
+                        isWinner={phase === "revealed" && winningZones.includes("banker")}
+                      />
+                    ))}
                   </div>
-                )}
-              </button>
+                  <span className={`min-w-[34px] h-8 px-2 rounded-md flex items-center justify-center text-lg font-black border ${showBScore ? "bg-[#b91c1c] border-[#f87171] text-white" : "bg-[#b91c1c]/30 border-[#f87171]/30 text-white/40"}`}>
+                    {showBScore ? getHandScore(flippedBanker) : "-"}
+                  </span>
+                </div>
+              </div>
 
-              {/* BOTTOM ROW */}
-              {/* PLAYER */}
-              <button
-                onClick={() => toggleZoneSelection("player")}
-                className={`relative flex flex-col items-center justify-center py-4 px-2 text-center transition-all cursor-pointer select-none ${
-                  winningZones.includes("player")
-                    ? "bg-blue-600/60 animate-pulse"
-                    : selectedZones.includes("player")
-                    ? "bg-amber-400/20 ring-2 ring-amber-300 ring-inset"
-                    : "hover:bg-blue-900/30 active:bg-blue-900/50"
-                }`}
-              >
-                <span className="text-blue-400 font-black text-base sm:text-xl uppercase tracking-widest text-shadow-strong">
-                  Player
-                </span>
-                <span className={`text-[11px] font-mono ${odds205 ? "text-amber-300 font-extrabold" : "text-white/80"}`}>
-                  {odds205 ? "1.1:1" : "1:1"}
-                </span>
-                {bets.player > 0 && (
-                  <div className="absolute top-1.5 right-1.5 flex items-center gap-1">
-                    <span className="bg-[#38bdf8] text-[#002117] font-mono text-[10px] font-black px-1.5 py-0.5 rounded-full shadow">
-                      {fmtShort(bets.player)}
-                    </span>
-                    {phase === "betting" && (
-                      <span
-                        onClick={(e) => handleClearSingleZone("player", e)}
-                        className="text-red-300 hover:text-red-100 p-0.5"
-                      >
-                        <XCircle className="w-3.5 h-3.5" />
-                      </span>
-                    )}
-                  </div>
-                )}
-              </button>
-
-              {/* TIGER (40:1) */}
-              <button
-                onClick={() => toggleZoneSelection("tiger")}
-                className={`relative flex flex-col items-center justify-center py-4 px-2 text-center transition-all cursor-pointer select-none ${
-                  winningZones.includes("tiger")
-                    ? "bg-amber-500/60 animate-pulse"
-                    : selectedZones.includes("tiger")
-                    ? "bg-amber-400/20 ring-2 ring-amber-300 ring-inset"
-                    : "hover:bg-amber-900/30 active:bg-amber-900/50"
-                }`}
-              >
-                <span className="text-[#d4af37] font-black text-base sm:text-xl uppercase tracking-widest text-shadow-strong">
-                  Tiger
-                </span>
-                <span className="text-white/90 text-[11px] font-mono">40:1</span>
-                {bets.tiger > 0 && (
-                  <div className="absolute top-1.5 right-1.5 flex items-center gap-1">
-                    <span className="bg-[#f2ca50] text-[#3c2f00] font-mono text-[10px] font-black px-1.5 py-0.5 rounded-full shadow">
-                      {fmtShort(bets.tiger)}
-                    </span>
-                    {phase === "betting" && (
-                      <span
-                        onClick={(e) => handleClearSingleZone("tiger", e)}
-                        className="text-red-300 hover:text-red-100 p-0.5"
-                      >
-                        <XCircle className="w-3.5 h-3.5" />
-                      </span>
-                    )}
-                  </div>
-                )}
-              </button>
-
-              {/* BANKER */}
-              <button
-                onClick={() => toggleZoneSelection("banker")}
-                className={`relative flex flex-col items-center justify-center py-4 px-2 text-center transition-all cursor-pointer select-none ${
-                  winningZones.includes("banker")
-                    ? "bg-red-600/60 animate-pulse"
-                    : selectedZones.includes("banker")
-                    ? "bg-amber-400/20 ring-2 ring-amber-300 ring-inset"
-                    : "hover:bg-red-900/30 active:bg-red-900/50"
-                }`}
-              >
-                <span className="text-red-400 font-black text-base sm:text-xl uppercase tracking-widest text-shadow-strong">
-                  Banker
-                </span>
-                <span className={`text-[11px] font-mono ${odds205 ? "text-amber-300 font-extrabold" : "text-white/80"}`}>
-                  {odds205 ? "1.1:1" : "0.95:1"}
-                </span>
-                {bets.banker > 0 && (
-                  <div className="absolute top-1.5 right-1.5 flex items-center gap-1">
-                    <span className="bg-[#f87171] text-white font-mono text-[10px] font-black px-1.5 py-0.5 rounded-full shadow">
-                      {fmtShort(bets.banker)}
-                    </span>
-                    {phase === "betting" && (
-                      <span
-                        onClick={(e) => handleClearSingleZone("banker", e)}
-                        className="text-red-300 hover:text-red-100 p-0.5"
-                      >
-                        <XCircle className="w-3.5 h-3.5" />
-                      </span>
-                    )}
-                  </div>
-                )}
-              </button>
+              {phase === "revealed" && (
+                <div className="mt-3 text-center text-sm font-black text-[#f2ca50] drop-shadow">
+                  {pScore > bScore ? "PLAYER THẮNG" : bScore > pScore ? "BANKER THẮNG" : "HÒA"} • {pScore} - {bScore}
+                </div>
+              )}
+              {phase === "waiting_timer" && (
+                <div className="mt-3 text-center text-xs font-bold text-amber-200">
+                  Đã khóa cược! Bài sẽ lật khi đồng hồ về 00:00
+                </div>
+              )}
             </div>
           </div>
+        </section>
 
-          {/* Chip Selector (Trung tính - Không ưu tiên gợi ý - Đồng đều & Thanh lịch) */}
-          <div className="w-full flex items-center justify-center gap-2 sm:gap-3 mb-4 px-2 overflow-x-auto no-scrollbar py-1">
+        {/* ===== Khu vực đặt cược ===== */}
+        <section className="relative flex-1 bg-gradient-to-b from-[#0f1a2e] to-[#0b1120] px-3 pt-3 pb-3">
+          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,2fr)_minmax(0,1fr)] gap-1.5 sm:gap-2">
+            {renderZone("player_pair", { tone: "blue", title: "P PAIR", subtitle: "ĐÔI CON", odds: "11:1", className: "row-span-2" })}
+            {renderZone("player", { tone: "blue", title: "PLAYER", subtitle: "NHÀ CON", odds: odds205 ? "1.1:1" : "1:1", big: true })}
+            {renderZone("banker", { tone: "red", title: "BANKER", subtitle: "NHÀ CÁI", odds: odds205 ? "1.1:1" : "0.95:1", big: true })}
+            {renderZone("banker_pair", { tone: "red", title: "B PAIR", subtitle: "ĐÔI CÁI", odds: "11:1", className: "row-span-2" })}
+            {renderZone("tie", { tone: "green", title: "TIE / HÒA", odds: "8:1" })}
+            {renderZone("tiger", { tone: "gold", title: "TIGER", subtitle: "SUPER 6", odds: "40:1" })}
+          </div>
+
+          {/* Chip selector */}
+          <div className="mt-4 -mx-3 px-3 flex items-center gap-2 overflow-x-auto no-scrollbar py-2">
             {CHIP_VALUES.map((chip, idx) => {
               const isSelected = selectedChipIndex === idx;
-              // Validate ngay khi chọn chip: nếu áp mệnh giá này vào tất cả
-              // ô đang chọn mà vượt số dư thì disable click luôn, không đợi
-              // tới lúc bấm ĐẶT CƯỢC mới báo lỗi.
-              const chipAmount = computeChipAmount(chip);
-              const insufficient = chipAmount * Math.max(1, selectedZones.length) > balance;
+              const insufficient = computeChipAmount(chip) > balance;
               return (
                 <button
                   key={chip.label}
                   disabled={insufficient || isPlacingBet}
                   onClick={() => {
                     initAudio();
-                    setSelectedChipIndex(idx);
+                    setSelectedChipIndex(isSelected ? null : idx);
                   }}
-                  className={`w-12 h-12 sm:w-14 sm:h-14 rounded-full border-2 border-dashed flex items-center justify-center shadow-lg transition-all ${chip.bgClass} ${
+                  className={`shrink-0 rounded-full transition-all ${
                     insufficient
-                      ? "opacity-25 grayscale cursor-not-allowed"
+                      ? "opacity-30 grayscale cursor-not-allowed"
                       : isSelected
-                      ? "ring-2 ring-amber-300 ring-offset-2 ring-offset-black scale-105 opacity-100 font-black cursor-pointer"
-                      : "opacity-80 hover:opacity-100 hover:scale-105 cursor-pointer"
+                      ? "-translate-y-1 scale-110 ring-[3px] ring-[#f2ca50] ring-offset-2 ring-offset-[#0b1120] shadow-[0_0_18px_rgba(242,202,80,0.8)] cursor-pointer"
+                      : "hover:-translate-y-0.5 cursor-pointer"
                   }`}
                 >
-                  <span className="text-xs sm:text-sm font-bold tracking-tight">
-                    {chip.label}
-                  </span>
+                  <CasinoChip chip={chip} size={46} />
                 </button>
               );
             })}
           </div>
 
-          {/* Bước 3: ĐẶT CƯỢC - áp mệnh giá vào tất cả các ô đã chọn */}
-          <button
-            onClick={handlePlaceBet}
-            disabled={phase !== "betting" || selectedZones.length === 0 || selectedChipIndex === null || isPlacingBet}
-            className="w-full mb-2 sm:mb-3 py-3 rounded-xl bg-gradient-to-b from-emerald-600 to-emerald-800 border border-emerald-400/60 shadow-lg active:scale-95 transition-transform disabled:opacity-40 cursor-pointer"
-          >
-            <span className="text-white font-bold text-xs sm:text-sm uppercase tracking-wider text-shadow-strong">
-              {isPlacingBet
-                ? "ĐANG TRỪ TIỀN..."
-                : selectedZones.length === 0
-                ? "CHỌN Ô CƯỢC"
-                : selectedChipIndex === null
-                ? "CHỌN MỆNH GIÁ"
-                : `ĐẶT CƯỢC (${selectedZones.length} Ô)`}
-            </span>
-          </button>
-
-          {/* Action Buttons: Hủy cược, Nhân đôi x2, Xác nhận */}
-          <div className="flex w-full gap-2 sm:gap-3">
+          {/* Action buttons */}
+          <div className="mt-3 grid grid-cols-4 gap-2">
             <button
               onClick={handleCancelBets}
               disabled={phase !== "betting" || totalPlacedBet === 0}
-              className="flex-1 py-3 rounded-xl bg-gradient-to-b from-gray-700 to-gray-900 border border-gray-600 shadow-lg active:scale-95 transition-transform disabled:opacity-40 cursor-pointer"
+              className="rounded-xl bg-[#1b2333] border border-white/10 py-2.5 leading-tight active:scale-95 transition-transform disabled:opacity-40 cursor-pointer"
             >
-              <span className="text-white font-bold text-xs sm:text-sm uppercase tracking-wider text-shadow-strong">
-                HỦY CƯỢC
-              </span>
+              <div className="text-sm sm:text-base font-black whitespace-nowrap">HỦY</div>
+              <div className="text-[10px] text-white/60 tracking-wider">CLEAR</div>
             </button>
-
+            <button
+              onClick={handleRebet}
+              disabled={phase !== "betting" || isPlacingBet}
+              className="rounded-xl bg-[#1b2333] border border-white/10 py-2.5 leading-tight active:scale-95 transition-transform disabled:opacity-40 cursor-pointer"
+            >
+              <div className="text-sm sm:text-base font-black whitespace-nowrap">LẶP LẠI</div>
+              <div className="text-[10px] text-white/60 tracking-wider">REBET</div>
+            </button>
             <button
               onClick={handleDoubleAllBets}
               disabled={phase !== "betting" || totalPlacedBet === 0}
-              className="flex-1 py-3 rounded-xl bg-gradient-to-b from-blue-700 to-blue-950 border border-blue-500 shadow-lg active:scale-95 transition-transform disabled:opacity-40 cursor-pointer flex items-center justify-center gap-1"
+              className="rounded-xl bg-[#1b2333] border border-white/10 py-2.5 leading-tight active:scale-95 transition-transform disabled:opacity-40 cursor-pointer"
             >
-              <Sparkles className="w-4 h-4 text-sky-300" />
-              <span className="text-white font-bold text-xs sm:text-sm uppercase tracking-wider text-shadow-strong">
-                NHÂN ĐÔI (X2)
-              </span>
+              <div className="text-sm sm:text-base font-black whitespace-nowrap">X2</div>
+              <div className="text-[10px] text-white/60 tracking-wider">DOUBLE</div>
             </button>
-
             <button
               onClick={handleConfirmBets}
-              disabled={phase !== "betting"}
-              className="flex-[1.3] py-3 rounded-xl bg-gradient-to-r from-[#d4af37] via-[#f2ca50] to-[#b38822] text-[#3c2f00] font-black text-xs sm:text-sm uppercase tracking-wider shadow-lg shadow-yellow-500/20 active:scale-95 transition-transform disabled:opacity-40 cursor-pointer"
+              disabled={phase !== "betting" || isPlacingBet}
+              className="rounded-xl bg-gradient-to-b from-[#f7d774] via-[#f2ca50] to-[#c99a1e] text-[#2b2100] py-2.5 leading-tight shadow-[0_0_16px_rgba(242,202,80,0.45)] active:scale-95 transition-transform disabled:opacity-50 cursor-pointer"
             >
-              <span>
-                {phase === "waiting_timer"
-                  ? "ĐÃ KHÓA CƯỢC"
-                  : phase === "dealing"
-                  ? "ĐANG CHIA BÀI..."
-                  : `XÁC NHẬN ${activeBetZonesCount > 0 ? `(${activeBetZonesCount} Ô)` : ""}`}
-              </span>
+              <div className="text-sm sm:text-base font-black whitespace-nowrap">
+                {isPlacingBet ? "ĐANG GỬI" : phase === "waiting_timer" ? "ĐÃ KHÓA" : phase === "betting" ? "XÁC NHẬN" : "CHIA BÀI"}
+              </div>
+              <div className="text-[10px] font-bold tracking-wider opacity-80">CONFIRM</div>
             </button>
           </div>
-        </div>
-        {/* END: Betting Area Bottom */}
+        </section>
+
+        {/* ===== Thanh số dư ===== */}
+        <footer className="sticky bottom-0 z-20 bg-[#121a2b] border-t border-white/10 px-4 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] flex items-center gap-3">
+          <div className="relative min-w-0">
+            <div className="text-[11px] text-white/60">Số dư:</div>
+            <div className="text-lg sm:text-xl font-black tabular-nums truncate">{fmt(displayBalance)} ₫</div>
+            {/* Floating Indicator: "-500K" bay lên và mờ dần khi đặt cược */}
+            <AnimatePresence>
+              {floatingDeltas.map((d) => (
+                <motion.span
+                  key={d.id}
+                  initial={{ opacity: 1, y: 0 }}
+                  animate={{ opacity: 0, y: -28 }}
+                  transition={{ duration: 0.5, ease: "easeOut" }}
+                  className="absolute left-0 -top-3 text-red-400 font-bold text-xs pointer-events-none will-change-transform"
+                >
+                  - {fmt(d.amount)}
+                </motion.span>
+              ))}
+            </AnimatePresence>
+          </div>
+          <div className="w-px self-stretch bg-white/15" />
+          <div className="min-w-0 flex-1">
+            <div className="text-[11px] text-white/60">Tổng cược / Total Bet:</div>
+            <div className="text-lg sm:text-xl font-black tabular-nums truncate">{fmt(totalPlacedBet)} ₫</div>
+          </div>
+          <button className={iconBtn} title="Hỗ trợ trực tuyến" onClick={() => navigate("/support")}>
+            <MessageCircle className="w-5 h-5" />
+          </button>
+          <button className={iconBtn} title="Sổ lệnh cược" onClick={() => setShowMyBets(true)}>
+            <BarChart3 className="w-5 h-5" />
+          </button>
+        </footer>
       </main>
+
+      {/* Luật chơi */}
+      {showRules && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center p-3" onClick={() => setShowRules(false)}>
+          <div className="w-full max-w-md rounded-2xl bg-[#121a2b] border border-[#d4af37]/40 p-4 text-sm" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-2">
+              <h2 className="font-black text-[#f2ca50] text-base">Luật chơi {gameTitle}</h2>
+              <button onClick={() => setShowRules(false)} className="text-white/70 hover:text-white cursor-pointer"><X className="w-5 h-5" /></button>
+            </div>
+            <ul className="space-y-1.5 text-white/85 list-disc pl-5">
+              <li>Chọn chip, chạm vào ô cược để đặt. Có thể cược nhiều ô cùng lúc.</li>
+              <li>Bấm <b>XÁC NHẬN</b> để khóa cược; bài lật khi đồng hồ về 00:00.</li>
+              <li>Player {odds205 ? "1.1:1" : "1:1"} • Banker {odds205 ? "1.1:1" : "0.95:1"} • Hòa 8:1</li>
+              <li>Đôi Con / Đôi Cái 11:1 • Tiger (Banker thắng với 6 điểm) 40:1</li>
+              <li>Điểm = tổng giá trị lá bài lấy hàng đơn vị; gần 9 nhất thắng.</li>
+            </ul>
+          </div>
+        </div>
+      )}
 
       {/* BET CONFIRMATION MODAL (BẢNG XÁC NHẬN CƯỢC CHUẨN NGÂN HÀNG) */}
       <BetConfirmationModal
